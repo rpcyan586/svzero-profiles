@@ -370,6 +370,20 @@ def quantize_target(value, step=0.1):
     return round(round(value / step) * step, 3)
 
 
+def chamber_reading(gate, nozzle_temp):
+    """The chamber as the wait reports it.
+
+    After an asymptote qualification the nozzle is still above the air, on
+    its way down to the destination it was qualified on; until it gets there
+    the destination is the chamber. Live on Zero2 2026-12-03, a cut of this
+    wait ended "chamber 47.8C by the nozzle" on a 40.1 C destination.
+    """
+    estimate = None if gate is None else gate.by_asymptote
+    if estimate is not None and estimate < nozzle_temp:
+        return estimate
+    return nozzle_temp
+
+
 class ProxyGate:
     """Qualify the nozzle as a chamber thermometer from its own trend.
 
@@ -1583,11 +1597,13 @@ class ChamberPreheat:
                 self._set_state(chamber_ready_eventtime=eventtime)
             if planned_boost <= 0.0:
                 self._set_state(bed_ready_eventtime=eventtime)
+            heading = chamber_reading(gate, nozzle_temp)
             gcmd.respond_info(
-                "%s nozzle settled at %.1fC%s, %s%s"
+                "%s nozzle %s%s, %s%s"
                 % (
                     TAG,
-                    nozzle_temp,
+                    "settled at %.1fC" % nozzle_temp if heading >= nozzle_temp
+                    else "at %.1fC, heading for %.1fC" % (nozzle_temp, heading),
                     self._trend(self.slope, self.slope_stderr),
                     "chamber already there" if chamber_ready
                     else "chamber due in " + self._minutes(self.chamber_eta)
@@ -1918,7 +1934,8 @@ class ChamberPreheat:
                         "chamber reaches %.1fC. Chamber %.1fC now, not confirmed"
                         % (
                             TAG,
-                            self.chamber_eta * 60.0, minimum, nozzle_temp,
+                            self.chamber_eta * 60.0, minimum,
+                            chamber_reading(gate, nozzle_temp),
                         )
                     )
                     return
@@ -1950,7 +1967,7 @@ class ChamberPreheat:
                         "%s done. Chamber %.1fC, bed %.1fC, bed peaked at %.1fC%s"
                         % (
                             TAG,
-                            nozzle_temp, bed_temp,
+                            chamber_reading(gate, nozzle_temp), bed_temp,
                             bed_target + self.peak_boost,
                             "" if moving <= 0 else ", held %.0f%% of the way down" % (
                                 100.0 * self.hold_minutes / moving
@@ -1963,7 +1980,7 @@ class ChamberPreheat:
                         "%s chamber %.1fC of %.1fC, %s. Bed %.1fC, set to %.1fC%s"
                         % (
                             TAG,
-                            nozzle_temp, minimum,
+                            chamber_reading(gate, nozzle_temp), minimum,
                             "reached" if chamber_ready
                             else self._minutes(self.chamber_eta) + " to go"
                             if self.chamber_eta is not None
