@@ -854,6 +854,7 @@ class ChamberPreheat:
         self.initial_boost = self.default_initial_boost
         self.filter_alpha = self.default_filter_alpha
         self.proxy_gate = None
+        self.history_used = None
         self.slope_stderr = None
         self.eta_filtered = None
         self.eta_history = []
@@ -1356,6 +1357,7 @@ class ChamberPreheat:
         self.initial_boost = initial_boost
         self.filter_alpha = filter_alpha
         self.stir = stir
+        self.history_used = None
         start_time = self.reactor.monotonic()
         start_temp, unused_bed_temp = self._temperatures(
             nozzle, bed, start_time
@@ -1437,6 +1439,7 @@ class ChamberPreheat:
             seeded = self._seed_from_history(
                 gcmd, window, gate, start_time, start_temp
             )
+            self.history_used = seeded
             window.push(start_time, start_temp)
             if seeded:
                 slope, stderr = window.value()
@@ -2004,6 +2007,24 @@ class ChamberPreheat:
             )
             self.active = False
 
+    def _qualified_by(self):
+        """How the last wait's nozzle qualified, for telemetry.
+
+        Every path ends as ProxyGate.VALID in _CH_STATE, so without this a
+        15 min timeout reads the same as a settled nozzle and only the console
+        line tells them apart.
+        """
+        gate = self.proxy_gate
+        if gate is None or not gate.valid:
+            return None
+        if gate.forced:
+            return "forced"
+        if gate.by_asymptote is not None:
+            return "asymptote"
+        if gate.by_settling:
+            return "settled"
+        return "dwell"
+
     def get_status(self, eventtime):
         return {
             "active": self.active,
@@ -2027,6 +2048,10 @@ class ChamberPreheat:
             "proxy_valid_dwell": (
                 0.0 if self.proxy_gate is None else self.proxy_gate.dwell
             ),
+            "qualified_by": self._qualified_by(),
+            # Seconds of Moonraker history the wait was seeded with: 0.0 when
+            # off, missing or rejected, None before the first wait.
+            "history_used": self.history_used,
         }
 
 

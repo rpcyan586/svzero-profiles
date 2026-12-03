@@ -952,6 +952,8 @@ class ChamberPreheatPolicyTest(unittest.TestCase):
         gate = ctl.proxy_gate
         self.assertTrue(gate.by_settling or gate.by_asymptote is not None)
         self.assertFalse(gate.forced)
+        self.assertIn(ctl.get_status(reactor.now)["qualified_by"],
+                      ("settled", "asymptote"))
         # A completed soak keeps bed_carry: the plate settles one degree
         # above the printing target, not on it.
         self.assertAlmostEqual(bed.target, 65.0 + ctl.bed_carry, places=3)
@@ -966,6 +968,8 @@ class ChamberPreheatPolicyTest(unittest.TestCase):
         self.assertEqual(reactor.now, 0.0)
         self.assertEqual(state.state["preheat_phase"], 4.0)
         self.assertEqual(fan.commands, [(0.0, 1.0), (0.0, 0.0)])
+        # No qualification ran, so there is no path to report.
+        self.assertIsNone(ctl.get_status(0.0)["qualified_by"])
 
         # An exact slicer minimum must still qualify: a cooling nozzle reads
         # high, so being above the threshold on arrival proves nothing.
@@ -977,6 +981,8 @@ class ChamberPreheatPolicyTest(unittest.TestCase):
         ))
         self.assertGreater(reactor2.now, 60.0)
         self.assertEqual(state2.state["proxy_validity"], MODULE.ProxyGate.VALID)
+        # A flat nozzle never cooled, so only the dwell can qualify it.
+        self.assertEqual(ctl2.get_status(reactor2.now)["qualified_by"], "dwell")
 
     def test_qualification_gives_up_rather_than_hanging_the_print(self):
         ctl, reactor, bed, state, unused_fan = controller(
@@ -987,6 +993,7 @@ class ChamberPreheatPolicyTest(unittest.TestCase):
             MINIMUM=33.0, BED_TARGET=65.0, BOOST=0, STIR=1.0,
         ))
         self.assertTrue(ctl.proxy_gate.forced)
+        self.assertEqual(ctl.get_status(reactor.now)["qualified_by"], "forced")
         self.assertGreaterEqual(reactor.now, 300.0)
         # A completed soak keeps bed_carry: the plate settles one degree
         # above the printing target, not on it.
@@ -1050,6 +1057,9 @@ class ChamberPreheatPolicyTest(unittest.TestCase):
         finally:
             MODULE.moonraker.MoonrakerClient = original
         self.assertEqual(state.state["proxy_validity"], MODULE.ProxyGate.VALID)
+        status = ctl.get_status(reactor.now)
+        self.assertGreater(status["history_used"], 240.0)
+        self.assertIn(status["qualified_by"], ("dwell", "settled"))
         # Qualified from the scrollback, before the live loop ran at all. The
         # command still waits for the nozzle to actually reach the minimum.
         self.assertTrue(
@@ -1106,6 +1116,7 @@ class ChamberPreheatPolicyTest(unittest.TestCase):
         ctl.cmd_CHAMBER_PREHEAT_WAIT(gcmd)
         self.assertIsNotNone(ctl.proxy_gate.by_asymptote)
         self.assertGreaterEqual(ctl.proxy_gate.by_asymptote, 35.0)
+        self.assertEqual(ctl.get_status(reactor.now)["qualified_by"], "asymptote")
         # Settling alone would have taken many minutes at tau=200 s.
         self.assertLess(reactor.now, 240.0)
         self.assertTrue(
