@@ -707,8 +707,16 @@ class ChamberPreheat:
         # Newton-cooling extrapolation: accept a still-cooling nozzle when its
         # projected destination already clears the threshold by this margin.
         # Zero disables it and restores plain settling.
+        # DEFAULT 0, OFF, since 2026-12-04, from 2. On Zero2 with the stir on,
+        # three accepted projections after a nozzle heat pulse were 37.4-39.5 C
+        # with the rear sensor at 34.2-34.5, ending waits below the minimum.
+        # Replayed along 13 real cooldown descents from telemetry, its 1,276
+        # estimates in the warm-start range read high by p90 +6.5, p99 +9.3,
+        # at worst +11.6 C, and no observable guard told good fits from bad
+        # (notes/data/chamber-preheat/asymptote-replay-20261203). The code
+        # stays so stirred warm starts can still be studied with it on.
         self.asymptote_margin = config.getfloat(
-            "asymptote_margin", 2.0, minval=0.0
+            "asymptote_margin", 0.0, minval=0.0
         )
         self.asymptote_min_decay = config.getfloat(
             "asymptote_min_decay", 0.10, above=0.0

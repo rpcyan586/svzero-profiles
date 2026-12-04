@@ -1109,8 +1109,9 @@ class ChamberPreheatPolicyTest(unittest.TestCase):
         # 60 C nozzle heading for 40 C air with a 33 C minimum: the chamber is
         # already hot enough, so the wait should end well before the nozzle
         # finishes settling.
+        # Off by default since 2026-12-04; set a margin to study it.
         ctl, reactor, bed, state, unused_fan = controller(
-            self._decay(60.0, 40.0, 200.0)
+            self._decay(60.0, 40.0, 200.0), config_values={"asymptote_margin": 2.0}
         )
         gcmd = FakeGcmd(MINIMUM=33.0, BED_TARGET=65.0, BOOST=0)
         ctl.cmd_CHAMBER_PREHEAT_WAIT(gcmd)
@@ -1128,7 +1129,8 @@ class ChamberPreheatPolicyTest(unittest.TestCase):
         # destination and ended "chamber 47.8C by the nozzle". Until the
         # nozzle gets down there, the destination is the chamber.
         curve = self._decay(60.0, 40.0, 200.0)
-        ctl, reactor, bed, state, unused_fan = controller(curve)
+        ctl, reactor, bed, state, unused_fan = controller(
+            curve, config_values={"asymptote_margin": 2.0})
         gcmd = FakeGcmd(MINIMUM=33.0, BED_TARGET=65.0, BOOST=0)
         ctl.cmd_CHAMBER_PREHEAT_WAIT(gcmd)
         estimate = ctl.proxy_gate.by_asymptote
@@ -1141,6 +1143,19 @@ class ChamberPreheatPolicyTest(unittest.TestCase):
             "%s done. Chamber %.1fC," % (MODULE.TAG, estimate)), gcmd.responses[-1])
         self.assertEqual(MODULE.chamber_reading(ctl.proxy_gate, estimate - 0.5),
                          estimate - 0.5)    # once below it, the nozzle again
+
+    def test_by_default_a_warm_nozzle_settles_before_it_counts(self):
+        # The same 60 C nozzle heading for 40 C air: with the asymptote off,
+        # as shipped since 2026-12-04, it qualifies only once it has settled,
+        # never on where it is heading.
+        ctl, reactor, bed, state, unused_fan = controller(self._decay(60.0, 40.0, 200.0))
+        self.assertEqual(ctl.asymptote_margin, 0.0)
+        gcmd = FakeGcmd(MINIMUM=33.0, BED_TARGET=65.0, BOOST=0)
+        ctl.cmd_CHAMBER_PREHEAT_WAIT(gcmd)
+        self.assertIsNone(ctl.proxy_gate.by_asymptote)
+        self.assertNotEqual(ctl.get_status(reactor.now)["qualified_by"], "asymptote")
+        self.assertGreater(reactor.now, 240.0)
+        self.assertFalse(any("read as the chamber now" in m for m in gcmd.responses))
 
     def test_a_nozzle_heading_below_the_minimum_is_not_qualified_early(self):
         # Same descent, but the air it is heading for is too cold. The

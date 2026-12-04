@@ -46,11 +46,11 @@
     },
     "svzero-python.cfg": {
       "sources": {
-        "klipper/config/chamber_preheat.cfg": "bab7b6e20a39c47ab19f28956ac693f6dd2e759e018cf1919e1050ad1877c1bd",
+        "klipper/config/chamber_preheat.cfg": "ffd29dc41f16f662fc33f8f816fcd808ec2fbe8c315a90836a3d9f962067de60",
         "klipper/config/spool_guard.cfg": "80f97bacb2fbaa83cc7b8d267266cdf482d5d95df9537eb26978545beb2c000e",
         "klipper/config/svzero-python.cfg": "89b6017542db36657d5266ee90d36c4a715c3d282c39935adf4ac128f2267071"
       },
-      "sha256": "bb0a5968fa6309f1ddf78a3d4c39d528433c1ab17f8d6f77b967c02fc78fcbf6"
+      "sha256": "de76e863b72efd679455de6aa27a14dcd5adc76d34c2a4a903bce41849f1bd66"
     }
   }
 }
