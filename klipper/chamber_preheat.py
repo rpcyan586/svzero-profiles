@@ -881,6 +881,12 @@ class ChamberPreheat:
         self.bed_fall_waits = 0
         self.fall_start = None
         self.fall_watch = None
+        # The learned climb of the nozzle while a released plate falls (C/min,
+        # None until measured), and the climb being timed now: (eventtime,
+        # nozzle temp) at the release.
+        self.release_climb = None
+        self.release_climb_waits = 0
+        self.climb_start = None
         self.gcode.register_command(
             "CHAMBER_PREHEAT_WAIT",
             self.cmd_CHAMBER_PREHEAT_WAIT,
@@ -1102,6 +1108,63 @@ class ChamberPreheat:
                     int(stored.get("ch_bed_fall_waits", 0)))
         except (TypeError, ValueError):
             return None, 0
+
+    def _load_release_climb(self):
+        """The learned climb of the nozzle while a released plate falls, in
+        C/min, and how many waits made it; (None, 0) before any. 0.0 is a
+        learned value: a chamber that stalls once the plate is let go."""
+        if not self.bed_fall_learn:
+            return None, 0
+        sv = self.printer.lookup_object("save_variables", None)
+        if sv is None:
+            return None, 0
+        stored = getattr(sv, "allVariables", {}) or {}
+        try:
+            rate = stored.get("ch_release_climb")
+            return ((float(rate) if rate is not None else None),
+                    int(stored.get("ch_release_climb_waits", 0)))
+        except (TypeError, ValueError):
+            return None, 0
+
+    def _after_release_eta(self, temperature, minimum):
+        """Minutes to the minimum once the plate is let go, at the learned
+        climb; None before one is learned, infinite if it stalled."""
+        if self.release_climb is None:
+            return None
+        if self.release_climb <= 0.0:
+            return float("inf")
+        return max(minimum - temperature, 0.0) / self.release_climb
+
+    def _record_climb(self, eventtime, temperature, run_script):
+        """Fold the nozzle's climb since the release into the saved rate, up
+        to now: the plate's landing, or a handover before it, after which
+        the nozzle heats for the wipe. Never fails a wait."""
+        start, self.climb_start = self.climb_start, None
+        try:
+            if start is None or not self.bed_fall_learn:
+                return
+            began, from_temp = start
+            minutes = (eventtime - began) / 60.0
+            if minutes < 0.5:
+                return
+            if self.printer.lookup_object("save_variables", None) is None:
+                return
+            observed = min(max((temperature - from_temp) / minutes, 0.0), 10.0)
+            old, waits = self._load_release_climb()
+            rate = (observed if old is None
+                    else old + self.eta_learn_weight * (observed - old))
+            run_script(
+                "SAVE_VARIABLE VARIABLE=ch_release_climb VALUE=%.2f\n"
+                "SAVE_VARIABLE VARIABLE=ch_release_climb_waits VALUE=%d"
+                % (rate, waits + 1))
+            self.release_climb, self.release_climb_waits = rate, waits + 1
+            self.gcode.respond_info(
+                "%s chamber climbed %.2f C/min over the %.1f min since the bed "
+                "was let go. Now taken to climb %.2f C/min then (%d %s)"
+                % (TAG, observed, minutes, rate, waits + 1,
+                   "wait" if waits == 0 else "waits"))
+        except Exception:
+            logging.exception("chamber_preheat: could not save the release climb")
 
     def _release_rate(self):
         """C/min a released plate is taken to fall: learned, else the setting."""
@@ -1361,7 +1424,9 @@ class ChamberPreheat:
         self.chamber_eta = None
         self.eta_profile, self.eta_waits = self._load_eta_profile()
         self.bed_fall_rate, self.bed_fall_waits = self._load_bed_fall()
+        self.release_climb, self.release_climb_waits = self._load_release_climb()
         self.fall_start = None
+        self.climb_start = None
         self.eta_trace = []
         self.eta_hot_time = None
         self.bed_eta = None
@@ -1684,6 +1749,12 @@ class ChamberPreheat:
                 self.chamber_eta = self._chamber_eta(
                     window, nozzle_temp, minimum
                 )
+                if released and self.release_climb:
+                    # Once let go the chamber climbs at its unboosted rate, so
+                    # minutes to go, and with them the wipe lead's handover,
+                    # are at the learned climb, not the held pace.
+                    self.chamber_eta = self._after_release_eta(
+                        nozzle_temp, minimum)
                 live_eta = self.chamber_eta
                 lead_minutes = self.bed_lead_seconds / 60.0
                 supported = (
@@ -1717,24 +1788,50 @@ class ChamberPreheat:
                     # frontcase, 120 to 102 C. With an ETA learned from past
                     # waits the descent can start that much before the end
                     # instead. The live fit's early ETAs are not trusted for it.
+                    #
+                    # THE ETA IT IS DECIDED ON, since 2026-12-04, runs at the
+                    # nozzle's learned climb while a released plate falls
+                    # (`ch_release_climb`), not at the held pace: with the
+                    # plate back on target the chamber climbs at its unboosted
+                    # rate, about half the held one near the minimum on Zero2.
+                    # Every early release decided on the held pace (2026-10-14
+                    # to 12-04) took 1.1 to 1.6 times its ETA to the handover
+                    # (notes/data/chamber-preheat/release-replay-20261204).
+                    # Until a climb is learned, the held-pace ETA still decides,
+                    # so the first early release can measure one; a learned
+                    # climb of 0 keeps the plate up until the minimum.
                     release = (max(current_boost - self.bed_carry, 0.0)
                                / self._release_rate())
-                    if (not released and not chamber_ready and self.eta_profile
-                            and self.chamber_eta is not None
-                            and self.chamber_eta <= release
-                            + self.bed_lead_seconds / 60.0):
+                    after = self._after_release_eta(nozzle_temp, minimum)
+                    due = (after if after is not None
+                           else self.chamber_eta if self.eta_profile else None)
+                    if (not released and not chamber_ready
+                            and due is not None
+                            and due <= release + self.bed_lead_seconds / 60.0):
                         released = True
-                        gcmd.respond_info(
-                            "%s chamber due in %s, bed back to %.1fC now so it "
-                            "is there when the soak ends (%s)"
-                            % (TAG, self._minutes(self.chamber_eta),
-                               bed_target + self.bed_carry,
-                               "it falls %.1f C/min here, from %d %s"
-                               % (self.bed_fall_rate, self.bed_fall_waits,
-                                  "wait" if self.bed_fall_waits == 1 else "waits")
-                               if self.bed_fall_rate else
-                               "%.1f C/min assumed, not yet measured here"
-                               % self.bed_release_rate))
+                        falls = ("it falls %.1f C/min here, from %d %s"
+                                 % (self.bed_fall_rate, self.bed_fall_waits,
+                                    "wait" if self.bed_fall_waits == 1
+                                    else "waits")
+                                 if self.bed_fall_rate else
+                                 "%.1f C/min assumed, not yet measured here"
+                                 % self.bed_release_rate)
+                        if after is not None:
+                            gcmd.respond_info(
+                                "%s bed back to %.1fC with the chamber %.1fC "
+                                "short: it climbs %.2f C/min once let go (%d "
+                                "%s), so it is there when the soak ends (%s)"
+                                % (TAG, bed_target + self.bed_carry,
+                                   minimum - nozzle_temp, self.release_climb,
+                                   self.release_climb_waits,
+                                   "wait" if self.release_climb_waits == 1
+                                   else "waits", falls))
+                        else:
+                            gcmd.respond_info(
+                                "%s chamber due in %s, bed back to %.1fC now "
+                                "so it is there when the soak ends (%s)"
+                                % (TAG, self._minutes(self.chamber_eta),
+                                   bed_target + self.bed_carry, falls))
                     want = (self.bed_carry if (chamber_ready or released)
                             else boost_cap)
                     if abs(want - current_boost) > 1e-9:
@@ -1743,6 +1840,7 @@ class ChamberPreheat:
                         if not rising:
                             self.fall_start = (eventtime, bed_temp,
                                                bed_target + self.bed_carry)
+                            self.climb_start = (eventtime, nozzle_temp)
                         self.peak_boost = max(self.peak_boost, current_boost)
                         bed_ready = False
                         coast_reason = 1 if rising else 2
@@ -1907,26 +2005,37 @@ class ChamberPreheat:
                     if self.fall_start is not None:
                         self._record_fall(eventtime,
                                           self.gcode.run_script_from_command)
+                    self._record_climb(eventtime, nozzle_temp,
+                                       self.gcode.run_script_from_command)
                 self._set_state(
                     chamber_time_remaining=self.chamber_eta,
                     bed_time_remaining=self.bed_eta,
                 )
+                # The handover sends the plate to its carried target, so once
+                # a climb is learned the rest of the way is at that climb even
+                # if the boost was still on: a held-pace ETA here started the
+                # wipe with the chamber further short than the lead covers.
+                handover_eta = (
+                    self._after_release_eta(nozzle_temp, minimum)
+                    if self.release_climb is not None else self.chamber_eta)
                 if (not chamber_ready and wipe_lead > 0.0
-                        and self.chamber_eta is not None
-                        and self.chamber_eta * 60.0 <= wipe_lead):
+                        and handover_eta is not None
+                        and handover_eta * 60.0 <= wipe_lead):
                     # Hand over early so the wipe lands on the minimum instead
                     # of starting from it. The plate goes to its carried target
                     # so the following M190 waits on the right number, and the
                     # chamber reading is stamped so the prediction can be
                     # checked against what actually happened.
                     completed = True
-                    arrival = eventtime + self.chamber_eta * 60.0
+                    arrival = eventtime + handover_eta * 60.0
+                    self._record_climb(eventtime, nozzle_temp,
+                                       self.gcode.run_script_from_command)
                     if self.fall_start is None and bed_temp > carried + 3.0:
                         self.fall_start = (eventtime, bed_temp, carried)
                     self._set_bed(bed, quantize_target(carried))
                     self._set_state(
                         print_ready_eventtime=eventtime,
-                        wipe_lead_committed=round(self.chamber_eta * 60.0, 1),
+                        wipe_lead_committed=round(handover_eta * 60.0, 1),
                         wipe_lead_noz=round(nozzle_temp, 2),
                     )
                     gcmd.respond_info(
@@ -1934,7 +2043,7 @@ class ChamberPreheat:
                         "chamber reaches %.1fC. Chamber %.1fC now, not confirmed"
                         % (
                             TAG,
-                            self.chamber_eta * 60.0, minimum,
+                            handover_eta * 60.0, minimum,
                             chamber_reading(gate, nozzle_temp),
                         )
                     )
@@ -1945,6 +2054,8 @@ class ChamberPreheat:
                     # M190 waits on the right number rather than on the boost.
                     completed = True
                     arrival = ready_at
+                    self._record_climb(eventtime, nozzle_temp,
+                                       self.gcode.run_script_from_command)
                     self._set_bed(bed, quantize_target(carried))
                     self._set_state(print_ready_eventtime=eventtime)
                     gcmd.respond_info(

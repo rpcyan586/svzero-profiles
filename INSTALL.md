@@ -446,7 +446,8 @@ file included last, before `SAVE_CONFIG`, so an update does not replace them.
 **A Sovol OTA or factory reset undoes part of the install.** Both copy Sovol's
 stock `printer.cfg` and `saved_variables.cfg` over yours. The first drops the
 pack's include, and the second drops every learned value: the chamber loop's
-`ch_*`, the preheat's fall rate and ETA profile, and a saved nozzle-growth k.
+`ch_*`, the preheat's fall rate, release climb and ETA profile, and a saved
+nozzle-growth k.
 Add the include back. The learned values rebuild over the next prints, and a k
 you measured has to be saved again.
 
