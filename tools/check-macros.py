@@ -216,6 +216,14 @@ def check(path):
     settings.setdefault("gcode_macro _NOZZLE_GROWTH",
                         Mock(mm_per_c=0.0, max_adjust=0.35, ref_temp=-1.0,
                              ref_source="none", applied=0.0))
+    # z_reference.cfg is 1.3.7-only: START_PRINT reaches it through
+    # `'gcode_macro _SVZERO_ZREF' in printer`. Supplied so start_print.cfg
+    # checked on its own renders the call; "zref-absent" removes it.
+    settings.setdefault("gcode_macro _SVZERO_ZREF",
+                        Mock(tap_speed=0.5, tap_samples=4, tap_retract=0.05,
+                             lift_speed=10.0, tolerance=0.05, eddy_samples=2,
+                             eddy_retract=0.5, start_above=0.4, learn_prints=3,
+                             limit=0.05, eddy_z=0.0, state="none"))
     printer = Mock(settings)
     printer.update({
         "exclude_object": Mock(objects=[Mock(polygon=box(60, 60, 90, 90))]),
@@ -380,6 +388,10 @@ def check(path):
                  {"probe_pressure": None, "gcode_macro _BRUSH": brush150,
                   "probe_eddy_current eddy": Mock(is_calibrated=False),
                   "save_variables": saved_k}),
+                # z_reference.cfg not installed: no refine call.
+                ("zref-absent", params, "", {}, {},
+                 {"probe_pressure": Mock(last_z_result=0.0),
+                  "gcode_macro _SVZERO_ZREF": None}),
                 # nozzle_growth.cfg not installed: START_PRINT must not name it.
                 ("growth-absent", params, "", {}, {},
                  {"probe_pressure": Mock(last_z_result=0.0),
@@ -391,6 +403,50 @@ def check(path):
                   "gcode_macro _global_var": Mock(dict(printer["gcode_macro _global_var"],
                                                        has_z_offset_calibrated=False))}),
             ]
+        elif s in ("gcode_macro _SVZERO_ZREF", "gcode_macro _SVZERO_ZREF_TAP",
+                   "gcode_macro _SVZERO_ZREF_APPLY", "gcode_macro SVZERO_ZREF_RESET"):
+            # The refine reads Sovol's tap point and the eddy's offsets from
+            # printer.cfg, which no file we ship defines: Zero2's values.
+            zcfg = Mock(settings=Mock(dict(
+                printer.configfile.settings,
+                z_offset_calibration=Mock(endstop_xy_position=[25.0, 20.0]),
+                **{"probe_eddy_current eddy": Mock(x_offset=-19.8, y_offset=-0.75, z_offset=3.5)})))
+            zbase = printer["gcode_macro _SVZERO_ZREF"]
+
+            def zref(eddy=3.62, tap=0.0, state="tapped", eddy_z=0.12, **saved):
+                out = {"configfile": zcfg, "probe": Mock(last_z_result=eddy),
+                       "probe_pressure": Mock(last_z_result=tap),
+                       "gcode_macro _SVZERO_ZREF": Mock(dict(zbase, state=state, eddy_z=eddy_z))}
+                if saved:
+                    out["save_variables"] = Mock(variables=Mock(dict(
+                        printer.save_variables.variables, **saved)))
+                return out
+            scenarios = {
+                "gcode_macro _SVZERO_ZREF": [("start", params, "", {}, {}, zref())],
+                "gcode_macro _SVZERO_ZREF_TAP": [
+                    # E = 3.62 - 3.5 = 0.12: the tap starts 0.4 above it.
+                    ("tap", params, "", {}, {}, zref()),
+                    # A homed Zero never reads the plate 2.5 mm up here.
+                    ("eddy-out", params, "", {}, {}, zref(eddy=6.0)),
+                ],
+                "gcode_macro _SVZERO_ZREF_APPLY": [
+                    # First print after install: learn, adjust nothing.
+                    ("learn-first", params, "", {}, {}, zref(tap=0.005)),
+                    # Third: C = (-0.240 + -0.115) / 3 with the earlier sum.
+                    ("learn-last", params, "", {}, {},
+                     zref(tap=0.005, svzero_zref_n=2, svzero_zref_sum=-0.240)),
+                    # Learned C -0.120; this job R - E = 0.005 - 0.12 = -0.115.
+                    ("apply", params, "", {}, {},
+                     zref(tap=0.005, svzero_zref_n=3, svzero_zref_c=-0.120)),
+                    # 0.08 mm off C: a crud touch, not the anchoring error.
+                    ("over-limit", params, "", {}, {},
+                     zref(tap=0.08, svzero_zref_n=3, svzero_zref_c=-0.120)),
+                    # The eddy guard skipped the tap: nothing learned or moved.
+                    ("not-tapped", params, "", {}, {},
+                     zref(state="skipped", svzero_zref_n=3, svzero_zref_c=-0.120)),
+                ],
+                "gcode_macro SVZERO_ZREF_RESET": [("reset", params, "", {}, {}, zref())],
+            }[s]
         elif s == "gcode_macro SVZERO_NOZZLE_GROWTH":
             # Every branch: off, applied, each reason for applying nothing, the
             # magnitude guard, a second call in the same job, and eddy-only
@@ -1565,7 +1621,22 @@ def check(path):
             ("gcode_macro _COOLDOWN_TICK", "settle-cap"):
                 ["the nozzle is still at 250C, above the bed, after 10 min. Ramp starting anyway",
                  "_COOLDOWN_TAKE_OVER"],
-            ("gcode_macro START_PRINT", "tare-tap"): "METHOD=force_overlay",
+            ("gcode_macro START_PRINT", "tare-tap"): ["METHOD=force_overlay", "SAMPLES=1", "_SVZERO_ZREF"],
+            ("gcode_macro _SVZERO_ZREF", "start"): ["G1 X44.800 Y20.750",
+                                                    "PROBE SAMPLES=2 SAMPLE_RETRACT_DIST=0.5 SAMPLES_RESULT=average",
+                                                    "_SVZERO_ZREF_TAP", "RESTORE_GCODE_STATE NAME=svzero_zref",
+                                                    "_SVZERO_ZREF_APPLY"],
+            ("gcode_macro _SVZERO_ZREF_TAP", "tap"): ["G1 Z0.520 F600", "GET_PRESSURE_TARE",
+                                                      "PROBE_PRESSURE1 PROBE_SPEED=0.5 SAMPLES=4 SAMPLE_RETRACT_DIST=0.05 LIFT_SPEED=10.0",
+                                                      "SAMPLES_RESULT=average", "VALUE='\"tapped\"'"],
+            ("gcode_macro _SVZERO_ZREF_TAP", "eddy-out"): ["Refine skipped", "VALUE='\"skipped\"'"],
+            ("gcode_macro _SVZERO_ZREF_APPLY", "learn-first"): ["learning 1/3", "svzero_zref_n VALUE=1",
+                                                                "svzero_zref_sum VALUE=-0.115000"],
+            ("gcode_macro _SVZERO_ZREF_APPLY", "learn-last"): ["learned C = -0.1183", "svzero_zref_c VALUE=-0.118333",
+                                                               "svzero_zref_n VALUE=3"],
+            ("gcode_macro _SVZERO_ZREF_APPLY", "apply"): "SET_GCODE_OFFSET Z_ADJUST=0.0050 MOVE=0",
+            ("gcode_macro _SVZERO_ZREF_APPLY", "over-limit"): "skipped: R - E = -0.0400 is 0.0800 mm from C -0.1200",
+            ("gcode_macro SVZERO_ZREF_RESET", "reset"): ["svzero_zref_n VALUE=0", "the next 3 prints"],
             ("gcode_macro START_PRINT", "camera-tuner"): "CAMERA_TUNE STARTUP=1",
             # The reset at the start, then the reference after the calibration.
             # ref_source names the branch: every path also emits the -1.0 reset.
@@ -1920,7 +1991,16 @@ def check(path):
                   # heat-up and a contact probe on EVERY print.
                   ("gcode_macro START_PRINT", "tare-tap"): ["CAMERA_TUNE", "has_z_offset_calibrated"],
                   # 1.4.1-1.4.2 eddy firmware has no flag: nothing to set.
-                  ("gcode_macro START_PRINT", "eddy-only"): ["METHOD=force_overlay", "CAMERA_TUNE", "has_z_offset_calibrated"],
+                  ("gcode_macro START_PRINT", "eddy-only"): ["METHOD=force_overlay", "CAMERA_TUNE", "has_z_offset_calibrated",
+                                                             "_SVZERO_ZREF", "SAMPLES=1"],
+                  # z_reference.cfg absent: no call to a macro that isn't there.
+                  ("gcode_macro START_PRINT", "zref-absent"): "_SVZERO_ZREF",
+                  # Learning or skipping moves nothing; the skipped tap learns nothing.
+                  ("gcode_macro _SVZERO_ZREF_APPLY", "learn-first"): "SET_GCODE_OFFSET",
+                  ("gcode_macro _SVZERO_ZREF_APPLY", "learn-last"): "SET_GCODE_OFFSET",
+                  ("gcode_macro _SVZERO_ZREF_APPLY", "over-limit"): "SET_GCODE_OFFSET",
+                  ("gcode_macro _SVZERO_ZREF_APPLY", "not-tapped"): ["SET_GCODE_OFFSET", "SAVE_VARIABLE"],
+                  ("gcode_macro _SVZERO_ZREF_TAP", "eddy-out"): ["PROBE_PRESSURE1", "GET_PRESSURE_TARE"],
                   # Eddy paths never force the overlay and never take probe_temp,
                   # or any temperature, as a reference: calibrated or not, off.
                   ("gcode_macro START_PRINT", "growth-eddy-off-calibrated"):
