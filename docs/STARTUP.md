@@ -71,8 +71,8 @@ tare-tap touch stopped, not to the median of its samples, so one touch at
 repeats on a 1.3.7 Zero. The pack calls it with `SAMPLES=1` (the same Z on
 average, about 7 s instead of 22), then, after `G28 Z` and the mesh, reads the
 plate at Sovol's tap point twice in the frame the print uses: the eddy with its
-coil over the point (E), and the tare-tap, three touches at 0.25 mm/s
-averaged (R), with the travels at the printer's configured maximum speed and
+coil over the point (E), and the tare-tap: one touch thrown away, then three
+at 0.25 mm/s averaged (R), with the travels at the printer's configured maximum speed and
 acceleration. The Z reference moves by `(R - E) - C`.
 
 - **Why both.** R alone also moves with the plate's tilt, bow and temperature,
@@ -92,7 +92,8 @@ acceleration. The Z reference moves by `(R - E) - C`.
   taps run at `probe_temp`, so growth's reference stays right. Nothing re-homes
   Z after the refine.
 - **Speed.** At 0.5 mm/s the first touch after the tare read 4-10 µm high;
-  at 0.25 mm/s it never did, and each touch scatters about 0.6 µm.
+  at 0.25 mm/s it still read 5-8 µm high in the start sequence, so it is
+  thrown away. Each counted touch scatters about 0.6 µm.
 - **Cost.** About 7-8 s, for an expected 1 µm or so instead of about 9.
 
 ## Nozzle growth compensation

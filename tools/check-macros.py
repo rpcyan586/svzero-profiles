@@ -222,7 +222,7 @@ def check(path):
     settings.setdefault("gcode_macro _SVZERO_ZREF",
                         Mock(tap_speed=0.25, tap_samples=3, tap_retract=0.05,
                              lift_speed=10.0, tolerance=0.05, eddy_samples=2,
-                             eddy_retract=0.5, c_guess=-0.12, margin_learned=0.10,
+                             eddy_retract=0.5, c_guess=-0.12, margin_learned=0.10, tap_throwaway=1,
                              margin_unlearned=0.30, learn_prints=3,
                              limit=0.05, eddy_z=0.0, state="none"))
     printer = Mock(settings)
@@ -434,6 +434,10 @@ def check(path):
                     # C learned -0.134: 0.12 - 0.134 + 0.10 = 0.086.
                     ("tap-learned", params, "", {}, {},
                      zref(svzero_zref_n=3, svzero_zref_c=-0.134)),
+                    # The throwaway switched off: one probe command only.
+                    ("tap-no-throwaway", params, "", {}, {},
+                     dict(zref(), **{"gcode_macro _SVZERO_ZREF": Mock(dict(zbase, state="tapped", eddy_z=0.12,
+                                                                           tap_throwaway=0))})),
                     # A homed Zero never reads the plate 2.5 mm up here.
                     ("eddy-out", params, "", {}, {}, zref(eddy=6.0)),
                 ],
@@ -1637,6 +1641,8 @@ def check(path):
                                                     "SET_VELOCITY_LIMIT VELOCITY=300.0 ACCEL=2000.0",
                                                     "_SVZERO_ZREF_APPLY"],
             ("gcode_macro _SVZERO_ZREF_TAP", "tap"): ["G1 X25.0 Y20.0 F72000", "G1 Z0.300 F1200", "GET_PRESSURE_TARE",
+                                                      "PROBE_PRESSURE1 PROBE_SPEED=0.25 SAMPLES=1\n",
+                                                      "G91", "G1 Z0.05 F1200",
                                                       "PROBE_PRESSURE1 PROBE_SPEED=0.25 SAMPLES=3 SAMPLE_RETRACT_DIST=0.05 LIFT_SPEED=10.0",
                                                       "SAMPLES_RESULT=average", "VALUE='\"tapped\"'"],
             ("gcode_macro _SVZERO_ZREF_TAP", "tap-learned"): ["G1 Z0.086 F1200", "PROBE_PRESSURE1 PROBE_SPEED=0.25 SAMPLES=3"],
@@ -2012,6 +2018,7 @@ def check(path):
                   ("gcode_macro _SVZERO_ZREF_APPLY", "over-limit"): "SET_GCODE_OFFSET",
                   ("gcode_macro _SVZERO_ZREF_APPLY", "not-tapped"): ["SET_GCODE_OFFSET", "SAVE_VARIABLE"],
                   ("gcode_macro _SVZERO_ZREF_TAP", "eddy-out"): ["PROBE_PRESSURE1", "GET_PRESSURE_TARE"],
+                  ("gcode_macro _SVZERO_ZREF_TAP", "tap-no-throwaway"): ["SAMPLES=1", "G91"],
                   # Eddy paths never force the overlay and never take probe_temp,
                   # or any temperature, as a reference: calibrated or not, off.
                   ("gcode_macro START_PRINT", "growth-eddy-off-calibrated"):
