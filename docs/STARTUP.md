@@ -63,6 +63,30 @@ This is a firmware/configuration distinction; the tare-tap's pressure sensor
 may still be fitted. Both paths pass the brush's probe temperature explicitly, currently
 150°C, rather than silently taking the calibrator's 130°C default.
 
+### After changing the build sheet
+
+The eddy's saved `calibrate` table belongs to the sheet it was made on. On
+1.4.x the pack's `START_PRINT` keeps using it, so after a sheet change save a
+new one, with the bed at its usual print temperature:
+
+    Z_OFFSET_CALIBRATION METHOD=force_overlay BED_TEMP=100 EXTRUDER_TEMP=150
+    SAVE_CONFIG
+
+(Run on 1.3.7 only so far; on 1.4.x it is Sovol's own forced path, the one
+its `BED_MESH_CALIBRATE` takes when the flag is unset.)
+
+On 1.3.7 every pack print already recalibrates in memory (`force_overlay`
+above), so prints are fine; the saved table still serves `G28 Z` and any mesh
+taken outside a print, so save a new one there too. Clean the nozzle first:
+the calibration's Z reference is its last tare-tap touch, so a blob on the
+nozzle moves it.
+
+Measured on a 1.3.7 Zero, 2026-12-05: a table made on the stock PEI, used on an
+Excite3D sheet, read 1.78 mm for 2.00 mm of Z travel between 1 and 3 mm, so a
+mesh at `horizontal_move_z: 2.0` showed about 11% less relief than the plate
+had. The table saved as above read 2.02. Sovol's firmware sets the LDC1612's
+input divider itself; mainline's `max_sensor_hz` has no counterpart there.
+
 ## Nozzle growth compensation
 
 A hotter nozzle reaches further down. Every print's Z reference is taken with
