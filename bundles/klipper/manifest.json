@@ -20,9 +20,9 @@
         "klipper/config/start_print.cfg": "fa4224507d124b39fb58b6bca922e369ab676a6e11a66a9f38603acbb6bf80b7",
         "klipper/config/svzero-1.3.7.cfg": "d01b2e97edfc0200df944f514ac26636a83042744fd373b1d196783b8d6d29e6",
         "klipper/config/svzero_pack.cfg": "3f3a610b60cc251b3e2e23511838f38bcb7d14de92e0a504872082a1d0e8afe3",
-        "klipper/config/z_reference.cfg": "2d05455abdc5b4ab8c68aa7154f12f87cb1cc85d8d85bceec15e237eeef22e01"
+        "klipper/config/z_reference.cfg": "dbfabb5efe419b068f4a9dc3428098e7653e84c9e858c87fbd4b3c034e43ae40"
       },
-      "sha256": "a50f18cac532ed917bb08468c74858b170f0d20647062f80b3a1bd6fd5e8fef1"
+      "sha256": "310c01228d2106e80748f81cae661ac002906e19050173d7b011874b03da7e94"
     },
     "svzero-1.4.x.cfg": {
       "sources": {

@@ -57,6 +57,11 @@ class ZReference(unittest.TestCase):
         self.assertLess(main.index("RESTORE_GCODE_STATE NAME=svzero_zref"),
                         main.index("\n    _SVZERO_ZREF_APPLY"))
         self.assertEqual(len(re.findall(r"SET_GCODE_OFFSET", body)), 2)  # the command and its RESPOND
+        # Travel limits raised on entry, restored before the adjustment.
+        self.assertLess(main.index("SET_VELOCITY_LIMIT VELOCITY={pr.max_velocity}"), main.index("G1 Z5"))
+        self.assertLess(main.index("RESTORE_GCODE_STATE NAME=svzero_zref"),
+                        main.index("SET_VELOCITY_LIMIT VELOCITY={th.max_velocity}"))
+        self.assertNotIn("F9000", body)
         self.assertNotIn("SET_GCODE_OFFSET Z=", body)
 
     def test_brush_final_tap(self):
