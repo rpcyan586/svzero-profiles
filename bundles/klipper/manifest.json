@@ -9,7 +9,7 @@
         "klipper/config/cooldown.cfg": "05913fe897814de180ea40c7b7332bd51f540aa262e88ed32b9b58630bb63326",
         "klipper/config/curtain_fan.cfg": "e89925b273b44a4cdf46ff3cd52bc2c1be0e34ff820dedaa64ffe792a775bd90",
         "klipper/config/end_print.cfg": "9a19cc9c7d1a63165eb04e4946eac01650ba9122e5800af3af445c2aaf304466",
-        "klipper/config/filament_load.cfg": "2cb8a8b1eb34ead4dc4287fd49f3a2f39590d0ad4e7e40ffe8ebf4220d4a20e1",
+        "klipper/config/filament_load.cfg": "6bdbdda9bf0a7a4da87042bb4c162f35f22d9525b1e1a2e4173d7ad7e7f05602",
         "klipper/config/hotend_pt1000.cfg": "625c8273047114855eb3cda474627c793d283bc188bd1e68dd0b63f3a3e1c537",
         "klipper/config/input_shaper.cfg": "da40a2efecfd97a612b6d94fc38728cbbcaf76836f4202de8e83d6f848a4b21e",
         "klipper/config/nozzle_brush.cfg": "50f023222a778feafc6ac5e1d5623c53b8199077d5972b1cb14a2040d8154ed7",
@@ -21,7 +21,7 @@
         "klipper/config/svzero-1.3.7.cfg": "8229f6f8e3f15de973f7e6bcaf9fad99dc8d40c07ddd113a085d1b3c75d0d285",
         "klipper/config/svzero_pack.cfg": "3f3a610b60cc251b3e2e23511838f38bcb7d14de92e0a504872082a1d0e8afe3"
       },
-      "sha256": "9673d2ddc70f7c40e422af262598574103425b83af62accbbc876441b39843f8"
+      "sha256": "c2cab0bc20ac3ee7c6efdd34fbb6fdff656f64d9d2e5ededa5dac8237927cd80"
     },
     "svzero-1.4.x.cfg": {
       "sources": {
@@ -31,7 +31,7 @@
         "klipper/config/cooldown.cfg": "05913fe897814de180ea40c7b7332bd51f540aa262e88ed32b9b58630bb63326",
         "klipper/config/curtain_fan.cfg": "e89925b273b44a4cdf46ff3cd52bc2c1be0e34ff820dedaa64ffe792a775bd90",
         "klipper/config/end_print.cfg": "9a19cc9c7d1a63165eb04e4946eac01650ba9122e5800af3af445c2aaf304466",
-        "klipper/config/filament_load.cfg": "2cb8a8b1eb34ead4dc4287fd49f3a2f39590d0ad4e7e40ffe8ebf4220d4a20e1",
+        "klipper/config/filament_load.cfg": "6bdbdda9bf0a7a4da87042bb4c162f35f22d9525b1e1a2e4173d7ad7e7f05602",
         "klipper/config/hotend_pt1000.cfg": "625c8273047114855eb3cda474627c793d283bc188bd1e68dd0b63f3a3e1c537",
         "klipper/config/input_shaper.cfg": "da40a2efecfd97a612b6d94fc38728cbbcaf76836f4202de8e83d6f848a4b21e",
         "klipper/config/nozzle_brush.cfg": "50f023222a778feafc6ac5e1d5623c53b8199077d5972b1cb14a2040d8154ed7",
@@ -42,7 +42,7 @@
         "klipper/config/svzero-1.4.x.cfg": "98ae2518a71d6ec99ac4d633307889c5e730307f7ccfb31b8d6357eb1dbbbabb",
         "klipper/config/svzero_pack.cfg": "3f3a610b60cc251b3e2e23511838f38bcb7d14de92e0a504872082a1d0e8afe3"
       },
-      "sha256": "cf76ed660d2774a85c88f74a1420873c0470f8353248c3ff67c4bdb42d486e1c"
+      "sha256": "a90253782fc7a188af7375c0f426e860d2a7a34e3f0320ee64ae4f22def09dd8"
     },
     "svzero-python.cfg": {
       "sources": {
