@@ -176,7 +176,10 @@ def check(path):
     settings.setdefault("gcode_macro _BRUSH",
                         Mock(retracted=3.0, owed_max=10.0, retract_f=2700,
                              pad_x_min=-10.0, pad_x_max=-7.3,
-                             pad_y_min=5.5, pad_y_max=39.0))
+                             pad_y_min=5.5, pad_y_max=39.0,
+                             # The debt return for jobs no pack profile sliced
+                             # (_BRUSH_REPAY_AT_HEAT, START_PRINT's flag, M109).
+                             repay_at_heat=0, repay_f=120, min_extrude_temp=150))
     # cooldown.cfg is optional, so chamber_fan.cfg, end_print.cfg and
     # cancel_print.cfg all reach it through `'gcode_macro _COOL_STATE' in
     # printer`. Supply it here so those three render their ramp-aware branch
@@ -390,6 +393,43 @@ def check(path):
                  {"probe_pressure": None,
                   "gcode_macro _global_var": Mock(dict(printer["gcode_macro _global_var"],
                                                        has_z_offset_calibrated=False))}),
+                # The retract debt: a job SVZERO_REQUIRE identified leaves it to
+                # PURGE_LINE; any other arms the return at its first hot M109.
+                # The repay macro is supplied so the guard takes its true side
+                # when start_print.cfg is checked on its own.
+                ("pack-job", params, "", {}, {},
+                 {"probe_pressure": Mock(last_z_result=0.0),
+                  "gcode_macro _SVZERO_PACK": Mock(seen=1, mode="standard", version="2.2.0"),
+                  "gcode_macro _BRUSH_REPAY_AT_HEAT": Mock()}),
+                ("other-job", params, "", {}, {},
+                 {"probe_pressure": Mock(last_z_result=0.0),
+                  "gcode_macro _SVZERO_PACK": Mock(seen=0, mode="standard", version="2.2.0"),
+                  "gcode_macro _BRUSH_REPAY_AT_HEAT": Mock()}),
+            ]
+        elif s == "gcode_macro _BRUSH_REPAY_AT_HEAT":
+            # 3 mm scrub (the _BRUSH mock) plus a 4 mm end-of-print debt.
+            owed = Mock(variables=Mock(dict(printer.save_variables.variables, end_retract=4.0)))
+            armed = Mock(dict(printer["gcode_macro _BRUSH"], repay_at_heat=1, retracted=3.0))
+            scenarios = [
+                ("armed-hot", params, "", {}, {"temperature": 270.0, "target": 270.0},
+                 {"gcode_macro _BRUSH": armed, "save_variables": owed}),
+                # 165 C is above min_extrude_temp but under its 20 C margin: a
+                # cold preheat must not spend the flag.
+                ("armed-cold", params, "", {}, {"temperature": 165.0, "target": 165.0},
+                 {"gcode_macro _BRUSH": armed, "save_variables": owed}),
+                ("not-armed", params, "", {}, {"temperature": 270.0, "target": 270.0},
+                 {"save_variables": owed}),
+                # Armed, but PURGE_LINE or an earlier call already paid it.
+                ("armed-nothing-owed", params, "", {}, {"temperature": 270.0, "target": 270.0},
+                 {"gcode_macro _BRUSH": Mock(dict(printer["gcode_macro _BRUSH"],
+                                                  repay_at_heat=1, retracted=0.0))}),
+            ]
+        elif s == "gcode_macro M109":
+            scenarios = [
+                ("heat", Mock(S="270"), "S270", {}, {},
+                 {"gcode_macro _BRUSH_REPAY_AT_HEAT": Mock()}),
+                ("off", Mock(S="0"), "S0", {}, {},
+                 {"gcode_macro _BRUSH_REPAY_AT_HEAT": Mock()}),
             ]
         elif s == "gcode_macro SVZERO_NOZZLE_GROWTH":
             # Every branch: off, applied, each reason for applying nothing, the
@@ -1506,6 +1546,23 @@ def check(path):
                            " measured with the 1.3.7 tare-tap, and the eddy path is"
                            " unmeasured. Nothing applied.")
         expect = {
+            ("gcode_macro START_PRINT", "pack-job"):
+                "SET_GCODE_VARIABLE MACRO=_BRUSH VARIABLE=repay_at_heat VALUE=0",
+            ("gcode_macro START_PRINT", "other-job"):
+                "SET_GCODE_VARIABLE MACRO=_BRUSH VARIABLE=repay_at_heat VALUE=1",
+            ("gcode_macro _BRUSH_REPAY_AT_HEAT", "armed-hot"):
+                ["SET_GCODE_VARIABLE MACRO=_BRUSH VARIABLE=repay_at_heat VALUE=0",
+                 "SAVE_GCODE_STATE NAME=_brush_repay", "M83", "G1 E7.000 F120",
+                 "RESTORE_GCODE_STATE NAME=_brush_repay",
+                 "SET_GCODE_VARIABLE MACRO=_BRUSH VARIABLE=retracted VALUE=0",
+                 "SAVE_VARIABLE VARIABLE=end_retract VALUE=0",
+                 "returned 7.000mm retract debt (3.0 scrub + 4.0 end) at 270.0C"],
+            ("gcode_macro _BRUSH_REPAY_AT_HEAT", "armed-nothing-owed"):
+                "SET_GCODE_VARIABLE MACRO=_BRUSH VARIABLE=repay_at_heat VALUE=0",
+            ("gcode_macro M109", "heat"):
+                ["M104 S270", "TEMPERATURE_WAIT SENSOR=extruder MINIMUM=268.0 MAXIMUM=272.0",
+                 "_BRUSH_REPAY_AT_HEAT"],
+            ("gcode_macro M109", "off"): "M104 S0",
             ("gcode_macro M191", "r-heating"): ["CHAMBER_PREHEAT_WAIT MINIMUM=45.0",
                                                 "the slicer's target"],
             ("gcode_macro M191", "r-cooling"): ["M141 S35.0",
@@ -1892,6 +1949,11 @@ def check(path):
         }
         # The inactive tick must produce nothing at all.
         forbid = {("gcode_macro SET_LED", "other-led"): "INDEX=20",
+                  # The debt comes back only hot, only once, only when armed.
+                  ("gcode_macro _BRUSH_REPAY_AT_HEAT", "armed-cold"): ["G1 E", "repay_at_heat"],
+                  ("gcode_macro _BRUSH_REPAY_AT_HEAT", "not-armed"): ["G1 E", "repay_at_heat"],
+                  ("gcode_macro _BRUSH_REPAY_AT_HEAT", "armed-nothing-owed"): "G1 E",
+                  ("gcode_macro M109", "off"): ["TEMPERATURE_WAIT", "_BRUSH_REPAY_AT_HEAT"],
                   # A refused or impossible request changes nothing.
                   ("gcode_macro SVZERO_XY_CURRENT", "raise"): "SET_TMC_CURRENT",
                   ("gcode_macro SVZERO_XY_CURRENT", "none"): "SET_TMC_CURRENT",

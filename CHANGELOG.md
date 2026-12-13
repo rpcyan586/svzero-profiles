@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Fixed: a print sliced without the pack's profiles never got its retract back
+
+- **The pack pulls the filament back 4 mm at the end of a print and 3 mm more
+  at the brush, and only `PURGE_LINE` pushed it down again.** A job sliced
+  with OrcaSlicer's or Sovol's own Zero profile never calls `PURGE_LINE`, so it
+  started with the filament about 7 mm up the hotend. Nothing returned it
+  for those jobs since the prime moved into `PURGE_LINE` in September,
+  although `END_PRINT`'s notes still said `CLEAN_NOZZLE` did.
+- **`START_PRINT` now marks a job that no pack profile identified, and that
+  job's first `M109` at print temperature returns the debt in place**, once,
+  before the slicer's own purge. Pack-sliced jobs are unchanged. The pack
+  redefines Sovol's `M109` the way it already redefines `CANCEL_PRINT`: the
+  same heat-and-wait, plus that one call.
+- **Checked:** the macro scenarios render each branch, and Zero2's own
+  Klipper loads the 1.3.7 bundle and runs `M109` and the return macro. Not
+  yet run in a print.
+
 ## 2.2.0
 
 ### Fixed: on 1.4.6 and later, every print re-homed X and Y before the mesh
