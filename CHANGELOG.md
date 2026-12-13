@@ -15,9 +15,11 @@
   PrusaSlicer already sent `M600`.
 - **OrcaSlicer also sets `manual_filament_change`**, so a two-filament job
   doesn't run `M600` before its first layer.
-- **Tested on a 1.3.7 Zero** with an OrcaSlicer job: `PAUSE` parked the head,
-  held the nozzle at temperature, and `RESUME` finished the print. The
-  filament change has not been printed yet.
+- **Checked on a 1.3.7 Zero** with OrcaSlicer jobs. `PAUSE` parked the head
+  and held the nozzle at temperature, and `RESUME` carried the job on. `M600`
+  parked it for a filament change, and `RESUME STATE=filament_change` carried
+  on from there. The nozzle was clogged during these runs, so print quality
+  across a pause is not yet checked.
 
 ## 2.2.0
 
