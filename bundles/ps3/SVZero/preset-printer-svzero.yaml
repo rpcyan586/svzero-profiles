@@ -14,6 +14,7 @@ values:
     SET_PRINT_STATS_INFO CURRENT_LAYER={layer_num+1}'
   between_objects_gcode: ''
   binary_gcode: false
+  color_change_gcode: M600
   cooling_tube_length: 5.0
   cooling_tube_retraction: 91.5
   end_gcode: 'END_PRINT
@@ -59,6 +60,7 @@ values:
   - 0.0
   max_print_height: 152.4
   parking_pos_retraction: 92.0
+  pause_print_gcode: PAUSE
   remaining_times: true
   extruder_clearance_radius: 65.0
   extruder_clearance_height: 36.0

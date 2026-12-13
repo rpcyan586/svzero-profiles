@@ -1497,6 +1497,22 @@ def printer_layer_limits(ss, nozzle, printer_name=None):
             for key in ("min_layer_height", "max_layer_height")}
 
 
+def pause_keys(ss, nozzle):
+    """Pause and filament change, one source for both Orca machine emitters.
+
+    Authored once on the printer (pause_print_gcode, color_change_gcode; see
+    _why_pause_gcode in presets.json) and carried here because the Orca
+    machines start from Sovol's preset, which leaves both empty: a layer pause
+    then emits only a comment and a filament change a bare Tn the Zero does not
+    know. manual_filament_change keeps a two-filament job from running M600
+    before the first layer, and drops the Tn lines.
+    """
+    printer = flatten(ss, "printer:SV Zero %sn" % nozzle)
+    return {"machine_pause_gcode": printer["pause_print_gcode"],
+            "change_filament_gcode": printer["color_change_gcode"],
+            "manual_filament_change": "1"}
+
+
 def check_layer_limits(model, ss):
     """Reject incompatible authored layers before overwriting any bundles."""
     problems = []
@@ -2453,6 +2469,7 @@ def emit_orca(model, ss, keymap, out_dir):
             mach["nozzle_diameter"] = [noz]
             mach["printer_variant"] = noz
             mach.update({key: [value] for key, value in printer_layer_limits(ss, noz).items()})
+            mach.update(pause_keys(ss, noz))
             mach["gcode_flavor"] = "klipper"
             # PINNED, not left to Orca's default, even though the default is
             # already 1. Three things have to agree here and only one of them
@@ -2923,6 +2940,7 @@ def emit_orca_vendor(model, ss, out_dir):
         m["printer_variant"] = noz
         m["nozzle_diameter"] = [noz]
         m.update({key: [value] for key, value in printer_layer_limits(ss, noz).items()})
+        m.update(pause_keys(ss, noz))
         # z-hop is machine scope in Orca and printer scope in PS/SS, so it is
         # authored once on the printer variant and copied here. Without this the
         # machines carried Sovol's 0.4 for every nozzle, including the 1.0 where

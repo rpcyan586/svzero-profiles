@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Fixed: a pause or filament change added in the slicer did nothing
+
+- **A pause added at a layer never paused.** The profiles left the pause
+  G-code unset, so PrusaSlicer sent its default `M601`, which no Zero firmware
+  defines, and SuperSlicer and OrcaSlicer sent nothing. They now send `PAUSE`,
+  Sovol's stock macro, the same on 1.3.7 and 1.4.7.
+- **A filament change at a layer sent a bare `T1` from OrcaSlicer**, which the
+  Zero answers with "Unknown command", and nothing from SuperSlicer. They now
+  send `M600`, which on stock firmware parks and unloads 80 mm of filament.
+  Feed the new filament to the nozzle, then resume; resuming reloads 40 mm.
+  PrusaSlicer already sent `M600`.
+- **OrcaSlicer also sets `manual_filament_change`**, so a two-filament job
+  doesn't run `M600` before its first layer.
+- **Tested on a 1.3.7 Zero** with an OrcaSlicer job: `PAUSE` parked the head,
+  held the nozzle at temperature, and `RESUME` finished the print. The
+  filament change has not been printed yet.
+
 ## 2.2.0
 
 ### Fixed: on 1.4.6 and later, every print re-homed X and Y before the mesh
