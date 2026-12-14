@@ -249,6 +249,16 @@ def inject_chamber(secs, target):
     return n
 
 
+def ps_dialect(secs):
+    """Every PrusaSlicer 2 artefact's G-code in PrusaSlicer's dialect, in place.
+
+    One step for the config bundle, the loose presets, the vendor bundle and
+    the PS3 input alike. The vendor bundle had no step at all until 2026-12-13
+    and shipped the master's chamber line, M141 with no M191 wait.
+    """
+    inject_chamber(secs, "ps")
+
+
 def strip_hidden(model, secs):
     """Drop tiers the model marks `hidden` from an OUTGOING artefact.
 
@@ -1980,6 +1990,8 @@ def emit_ps_vendor(model, ss, out_dir):
     section in PrusaSlicer.ini naming the model and its enabled variants.
     """
     ss, _ = strip_hidden(model, ss)
+    ss = collections.OrderedDict((k, collections.OrderedDict(v)) for k, v in ss.items())
+    ps_dialect(ss)
     os.makedirs(out_dir, exist_ok=True)
     # machine.nozzles, not layer_heights.keys() -- layer_heights carries "_note"
     # and friends, which would be emitted as a nozzle variant named _note.
@@ -2063,7 +2075,7 @@ def emit_ps(model, ss, out_path):
     """
     pub, _ = strip_hidden(model, ss)
     pub = collections.OrderedDict((k, collections.OrderedDict(v)) for k, v in pub.items())
-    inject_chamber(pub, "ps")
+    ps_dialect(pub)
     out, dropped = ps_bundle_resolve(pub)
     write_ini(out_path, out, "PrusaSlicer bundle, derived from the SuperSlicer master",
               target=("PrusaSlicer", PS_TARGET))
@@ -3264,7 +3276,7 @@ def main():
         pub_pp, _ = strip_hidden(model, ss)
         pub_pp = collections.OrderedDict(
             (k, collections.OrderedDict(v)) for k, v in pub_pp.items())
-        inject_chamber(pub_pp, "ps")
+        ps_dialect(pub_pp)
         n = emit_ps_presets(pub_pp, os.path.join(ROOT, "bundles", "ps-presets"))
         print("  wrote %d PrusaSlicer per-preset .ini files" % n)
     if "orca" in emit:
@@ -3303,7 +3315,7 @@ def main():
         pub_pp, _ = strip_hidden(model, ss)
         pub_pp = collections.OrderedDict(
             (k, collections.OrderedDict(v)) for k, v in pub_pp.items())
-        inject_chamber(pub_pp, "ps")
+        ps_dialect(pub_pp)
         presets = {"printer": {}, "print": {}, "filament": {}}
         for kind, preset, kv in ps_preset_values(pub_pp):
             presets[kind][preset] = {k: ini_value(v, k) for k, v in kv.items()}
