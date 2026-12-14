@@ -109,6 +109,36 @@ class Ps3BundleTests(unittest.TestCase):
                                      SCHEMA),
                          "C={a + first_layer_extrusion_width[initial_tool] + 2} [first_layer_extrusion_width]")
 
+    def test_ps2_gcode_names_no_per_tool_option_in_expressions(self):
+        # PS3 opens a 2.x project and keeps its G-code as it is. Bare, such an
+        # option failed that export on alpha15 (2026-12-13); indexed, it fails
+        # in 2.9. So PS2's expressions must not name one at all.
+        files = [ROOT / "bundles/SVZero_PrusaSlicer.ini", ROOT / "bundles/ps-vendor/SVZero.ini",
+                 *(ROOT / "bundles/ps-presets").glob("*/*.ini")]
+        seen = 0
+        for path in files:
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if not re.match(r"\w*gcode = ", line):
+                    continue
+                for expr in re.findall(r"\{[^{}]*\}", line):
+                    seen += 1
+                    for name in SCHEMA.tool_vectors:
+                        self.assertIsNone(re.search(r"\b%s\b" % name, expr),
+                                          "%s: %s" % (path.name, expr))
+        self.assertGreater(seen, 0)
+
+    def test_ps2_clear_width_is_the_presets_own(self):
+        # PS2's CLEAR stands in nozzle_diameter times a fraction for the
+        # first-layer width. It must be the fraction every print preset uses.
+        (frac,) = {float(m) for path in (ROOT / "bundles/ps-presets/printer").glob("*.ini")
+                   for m in re.findall(r"CLEAR=\{[^}]*skirts \* ([\d.]+) \* nozzle_diameter\[initial_tool\]",
+                                       path.read_text(encoding="utf-8"))}
+        for path in (ROOT / "bundles/ps-presets/print").glob("*.ini"):
+            noz = float(re.match(r"SV Zero (\d+(?:\.\d+)?)n", path.stem).group(1))
+            width = float(re.search(r"^first_layer_extrusion_width = (.+)$",
+                                    path.read_text(encoding="utf-8"), re.M).group(1))
+            self.assertAlmostEqual(width, frac * noz, places=6, msg=path.name)
+
     def test_every_ps2_print_preset_has_its_ps3_counterpart(self):
         ps3 = set()
         for doc in docs("preset-print-svzero.yaml"):

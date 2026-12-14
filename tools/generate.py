@@ -249,14 +249,42 @@ def inject_chamber(secs, target):
     return n
 
 
-def ps_dialect(secs):
+# The purge clearance's line width, as the master writes it.
+PS_CLEAR_WIDTH = "skirts * first_layer_extrusion_width"
+
+
+def ps_dialect(secs, ps3=False):
     """Every PrusaSlicer 2 artefact's G-code in PrusaSlicer's dialect, in place.
 
     One step for the config bundle, the loose presets, the vendor bundle and
     the PS3 input alike. The vendor bundle had no step at all until 2026-12-13
     and shipped the master's chamber line, M141 with no M191 wait.
+
+    PS2's G-code must also slice in PrusaSlicer 3. PS3 opens a project saved
+    by 2.x through ConfigLegacy.cpp and keeps its custom G-code as it is, and
+    there first_layer_extrusion_width is a per-tool vector that has to be
+    indexed, while 2.9 refuses an index on its scalar. PURGE_LINE's CLEAR
+    failed the export that way on alpha15 (2026-12-13). No expression tells
+    the two apart: 2.9.8 has no `version` in custom G-code, and size(),
+    empty() and is_nil() throw on the other dialect's type in both. So PS2's
+    CLEAR takes the width as the presets' own fraction of the nozzle, through
+    nozzle_diameter, which is a vector in both. A first-layer width edited by
+    hand no longer moves the clearance, which keeps its 2 mm margin. `ps3`
+    leaves the master's width for emit_ps3, which indexes it exactly.
     """
     inject_chamber(secs, "ps")
+    if ps3:
+        return
+    widths = {str(flatten(secs, n).get("first_layer_extrusion_width"))
+              for n in secs if n.startswith("print:") and not n.startswith("print:*")}
+    if len(widths) != 1 or not next(iter(widths)).endswith("%"):
+        raise SystemExit("PS2 CLEAR wants one first_layer_extrusion_width percentage "
+                         "across the print presets, got %s" % sorted(widths))
+    width = "skirts * %g * nozzle_diameter[initial_tool]" % (float(widths.pop()[:-1]) / 100)
+    for kv in secs.values():
+        g = kv.get("start_gcode")
+        if g and PS_CLEAR_WIDTH in g:
+            kv["start_gcode"] = g.replace(PS_CLEAR_WIDTH, width)
 
 
 def strip_hidden(model, secs):
@@ -3310,12 +3338,13 @@ def main():
         # PrusaSlicer 3.0. Separate module because it shares an option
         # vocabulary with PS2 and essentially nothing else -- see the header of
         # emit_ps3.py. Its input is the flattened PrusaSlicer 2 presets, built
-        # here exactly as --emit ps-presets builds them, as INI text.
+        # here as --emit ps-presets builds them, as INI text, but with the
+        # master's first-layer width in CLEAR (see ps_dialect).
         import emit_ps3
         pub_pp, _ = strip_hidden(model, ss)
         pub_pp = collections.OrderedDict(
             (k, collections.OrderedDict(v)) for k, v in pub_pp.items())
-        ps_dialect(pub_pp)
+        ps_dialect(pub_pp, ps3=True)
         presets = {"printer": {}, "print": {}, "filament": {}}
         for kind, preset, kv in ps_preset_values(pub_pp):
             presets[kind][preset] = {k: ini_value(v, k) for k, v in kv.items()}
