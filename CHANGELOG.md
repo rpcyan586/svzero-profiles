@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### Fixed: PrusaSlicer 3 can open a project saved with the PrusaSlicer 2 presets
+
+PrusaSlicer 3 converts a 2.x project's settings and keeps its start G-code
+as it was. Tested on 3.0.0-alpha15 with the Git bundle.
+
+- **Such a project failed to export.** The PrusaSlicer 2 start G-code wrote
+  the purge clearance with the first-layer width in a form only 2.x reads.
+  PrusaSlicer 3 reported "Placeholder parser substitution failed" and wrote
+  no file. The clearance now takes the width as 105% of the nozzle, the
+  value every preset uses, which both versions read. PrusaSlicer 2.9.8 gives
+  the same clearance as before, and a hand-edited first-layer width no
+  longer moves it.
+- **A Precision project opened as the standard SV Zero.** Both printer
+  families had the same printer model, and PrusaSlicer 3 matches a 2.x
+  project by that name alone. The Precision printers are now "SV Zero
+  Precision" in PrusaSlicer and SuperSlicer. Projects saved before this
+  update still open as the standard printer.
+- **Not fixed here:** PrusaSlicer 3.0.0-alpha15 drops nine retraction and
+  layer-height settings from any single-extruder 2.x project. That is
+  PrusaSlicer's converter.
+
 ## 2.2.0
 
 ### Fixed: on 1.4.6 and later, every print re-homed X and Y before the mesh
