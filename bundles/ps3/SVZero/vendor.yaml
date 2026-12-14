@@ -228,7 +228,7 @@ id: svzero-precision
 name: SV Zero Precision
 printer: svzero-precision
 legacy_printer_model:
-- SV Zero
+- SV Zero Precision
 tools:
 - tool: '0.4'
 sheet: golden_pei

@@ -164,6 +164,20 @@ class Ps3BundleTests(unittest.TestCase):
                      if k.startswith("supports_") and k.endswith("_nozzle")}
         self.assertEqual(supported, expected)
 
+    def test_each_printer_config_claims_its_own_ps2_printer_model(self):
+        # PS3 opens a 2.x project as the first printer config whose
+        # legacy_printer_model names the project's printer_model. Both claimed
+        # "SV Zero" until 2026-12-13, so on alpha15 a Precision project opened
+        # as the standard printer.
+        configs = {d["id"]: set(d["legacy_printer_model"])
+                   for d in docs("vendor.yaml") if d["kind"] == "printer_config"}
+        ps2 = collections.defaultdict(set)
+        for path in (ROOT / "bundles/ps-presets/printer").glob("*.ini"):
+            model = re.search(r"^printer_model = (.*)$", path.read_text(encoding="utf-8"), re.M).group(1)
+            ps2["svzero-precision" if " Precision " in path.stem else "svzero"].add(model)
+        self.assertEqual(configs, dict(ps2))
+        self.assertFalse(configs["svzero"] & configs["svzero-precision"])
+
     def test_values_sit_under_the_named_printer_variants(self):
         # A named variant is the preset; values in an unnamed sibling are not
         # merged in. Laid out that way, alpha13 sliced with its own default

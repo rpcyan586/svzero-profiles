@@ -1039,10 +1039,11 @@ def apply_modes(model, ss):
 
     The printer is authored in presets.json with what is chosen by hand (z-hop
     off, the minimum layer). What the mode file enforces comes from model.json
-    modes: the motion ceiling, and SVZERO_REQUIRE naming the mode in the start
+    modes: the motion ceiling, SVZERO_REQUIRE naming the mode in the start
     G-code -- which is what lets the handshake refuse a job sliced for the
-    other mode. Then the tier rule a ratio cannot express, the outer-wall cap,
-    and the filaments a mode excludes.
+    other mode -- and the printer_model PrusaSlicer 3 matches a 2.x project
+    by. Then the tier rule a ratio cannot express, the outer-wall cap, and the
+    filaments a mode excludes.
     """
     changed = 0
     sm = model["speed_model"]
@@ -1063,6 +1064,8 @@ def apply_modes(model, ss):
                 raise SystemExit("%s: expected one SVZERO_REQUIRE ... MODE=standard, found %d"
                                  % (sec_name, g.count("MODE=standard")))
             want = {"start_gcode": g.replace("MODE=standard", "MODE=%s" % name)}
+            if m.get("printer_model"):
+                want["printer_model"] = m["printer_model"]
             for key, value in (("machine_max_feedrate_x", mach["max_velocity"]),
                                ("machine_max_feedrate_y", mach["max_velocity"]),
                                ("machine_max_acceleration_extruding", mach["max_accel"]),
