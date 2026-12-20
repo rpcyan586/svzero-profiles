@@ -172,6 +172,16 @@ These changes are to the optional `chamber_preheat` Python helper only.
 - **On Zero2 since 2026-12-04, but no chamber wait has run there since**, so
   the learned climb has not yet planned a release.
 
+### Changed: the guides put the macro pack first
+
+- **The README, both install guides and each download's README no longer call
+  the macro pack optional.** They lead with installing it with the profiles. The
+  profiles' temperatures are set for its PT1000 reading, and SV Zero PHA needs
+  its cleaning row. A user had skipped it because it was listed as optional.
+- **The profiles still run without it**, and the guides say so once, as help for
+  debugging. The Python helpers and precision mode stay optional, and the
+  ZIP's `optional-macros/` folder keeps its name.
+
 ### Fixed: PrusaSlicer 3 can open a project saved with the PrusaSlicer 2 presets
 
 PrusaSlicer 3 converts a 2.x project's settings and keeps its start G-code

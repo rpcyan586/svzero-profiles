@@ -10,7 +10,8 @@
 [Checksums](https://github.com/rpcyan586/svzero-profiles/releases/download/v2.2.0/SHA256SUMS) ·
 [All releases](https://github.com/rpcyan586/svzero-profiles/releases)
 
-Each ZIP includes its installation guide and the optional printer macro pack.
+Each ZIP includes its installation guide and the printer macro pack the
+profiles are written for.
 
 Profiles for **OrcaSlicer, PrusaSlicer and SuperSlicer** on the
 Sovol Zero, and an alpha bundle for PrusaSlicer 3 in Git, not yet a download.
@@ -47,13 +48,16 @@ are starting points, not evidence that a nozzle fits or has been flow-calibrated
 
 ## Try the profiles
 
-Start with **profiles only** on stock Sovol firmware. Added printer macros and
-Python helpers are optional. Public startup retains `PURGE_LINE` and a priming
-skirt: stock firmware warns about the missing macro and continues; the skirt
-provides priming. Do not disable it unless another priming routine is installed.
-The profiles' temperatures are set for the macro pack's PT1000 reading of the
-hotend, so on stock firmware the nozzle runs 5–9 °C below them; the download
-README says how to correct that.
+Install the profiles with the macro pack for your firmware. The profiles'
+temperatures are set for its PT1000 reading of the hotend, and their start
+G-code calls its chamber control, nozzle cleaning and purge. The Python helpers
+are optional.
+
+The profiles also run on stock Sovol firmware without the pack, which helps
+when debugging. Stock firmware warns about each missing macro and continues,
+and the priming skirt stands in for `PURGE_LINE`: do not disable it unless
+another priming routine is installed. The nozzle then runs 5–9 °C below the
+profiles' temperatures; the download README says how to correct that.
 
 Download the ZIP named for your slicer and follow its included README. Its
 installation layout can differ from the development checkout below. See the
@@ -95,7 +99,7 @@ settings when your machine uses a lower acceleration limit than stock.
 Windows/macOS manual installation needs feedback; it has not been tested
 by this project.
 
-## Optional enhancements
+## What each part adds
 
 | Install | Gain | Without it |
 |---|---|---|

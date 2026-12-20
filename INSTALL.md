@@ -1,13 +1,14 @@
-# Installation and optional upgrades
+# Installation and upgrades
 
 This is the full guide for a **Git checkout**. Slicer ZIPs carry their own
-README and a shorter `INSTALL.md` for the consolidated optional macro pack.
+README and a shorter `INSTALL.md` for the consolidated macro pack.
 Use the paths in your download when installing from a ZIP. Clone the repository
 for individual feature configurations, development tools or fan/camera extras.
 
-**Start with the slicer profiles. No printer changes or Python modules are
-required for basic printing on stock Sovol Zero 1.3.7 or 1.4.x.** Here “stock”
-means Sovol's shipped Klipper configuration and macros, including `START_PRINT`
+**Install the slicer profiles with the macro pack for your firmware.** The
+profiles' temperatures are set for its PT1000 reading of the hotend. They also
+print on stock Sovol Zero 1.3.7 or 1.4.x without it, with the nozzle 5–9 °C
+cold, and no Python modules are required either way. Here “stock” means Sovol's shipped Klipper configuration and macros, including `START_PRINT`
 and `END_PRINT`; this is not a universal profile for a bare upstream Klipper
 installation or another printer.
 
@@ -126,7 +127,7 @@ For an isolated trial, use the public installer with a new data directory;
 see [the quick start](README.md#try-the-profiles). The public installer
 keeps skirts enabled. Configure printer connections in your slicer.
 
-## 2. Optional macro pack, without Python
+## 2. The macro pack, without Python
 
 Back up the current configuration. Copy **one file** from `bundles/klipper/`
 into `~/printer_data/config/svzero/` on the printer:

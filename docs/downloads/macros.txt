@@ -1,6 +1,10 @@
-# Optional printer macro installation
+# Printer macro installation
 
-**Profiles work without these files on stock Sovol Zero 1.3.7 and 1.4.x.**
+The macro pack is what the profiles are written for. Their temperatures are set
+for its PT1000 reading of the hotend, and their start G-code calls its chamber
+control, nozzle cleaning and purge. The profiles also run on stock Sovol Zero
+1.3.7 and 1.4.x without it, which helps when debugging.
+
 Install the macro pack once, even if you use multiple slicers. No MCU flash,
 OTA or Klipper update is part of this installation.
 
