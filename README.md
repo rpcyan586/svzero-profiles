@@ -27,11 +27,13 @@ Fine/Optimal/Standard/Draft/Strength tiers where supported. An optional
 the 0.4 nozzle and the smaller ones. Added nozzle sizes
 are starting points, not evidence that a nozzle fits or has been flow-calibrated.
 
+<p><img src="docs/images/cover.png" alt="The pack's cover: Sovol Zero profiles for OrcaSlicer, PrusaSlicer and SuperSlicer from one source, with 10 nozzles from 0.2 to 1.4 mm, Fine to Draft plus Precision, and the Klipper macro pack, beside a render of the pack's bed preview with Chinchill's buildplate texture (CC BY 4.0) and a Voron design cube"></p>
+
 <p><img src="docs/images/stock-vs-pack.png" alt="Sovol's one stock profile against the pack's tiers on the 0.4 nozzle: speeds as run with the clamped requests in parentheses, infill flow, peak acceleration, corner velocity, X/Y microsteps and current"></p>
 
 <p><img src="docs/images/nozzle-growth.png" alt="A hot nozzle reaches about 0.14 mm further down at ABS's 271 C first layer than at the 150 C tap, in real degrees: eight tap pairs beside the sensor on one Zero, the published rate of 1.15 um per degree against Sovol stock, which taps at 130 C (127 real) and has no temperature term, so at 271 C it sits 0.15 to 0.17 mm closer, the first-layer lift for each material, and four printed single-layer squares, where the lifts for k 0.70 and 1.05 came out over-squished and the lift for 1.37 came out flat"></p>
 
-<p><img src="docs/images/hotend-pt1000.png" alt="Sovol's stock hotend table against Klipper's PT1000 on the Zero's 10 kOhm pull-up: set 200 C and the nozzle reaches 195, set 300 and it reaches 290, with atomique13's thermocouple readings and pi.r's reading inside the block beside the curve. Below, each filament's 2.1.2 temperature, its 2.2.0 temperature, and what stock firmware reaches at the 2.2.0 number; PCTG keeps 260"></p>
+<p><img src="docs/images/hotend-pt1000.png" alt="Sovol's stock hotend table against Klipper's PT1000 on the Zero's 10 kOhm pull-up: set 200 C and the nozzle reaches 195, set 300 and it reaches 290, with atomique13's thermocouple readings and pi.r's reading inside the block beside the curve. Below, each filament's 2.1.2 temperature, its 2.2.0 temperature, and what stock firmware reaches at the 2.2.0 number; PCTG keeps 260, and PHA, added in 2.2.1, keeps colorFabb's 195"></p>
 
 <p><img src="docs/images/camera-before-after.png" alt="A Zero's stock camera with a yellow Voron cube on the plate and the toolhead at five places. Under the camera's own auto exposure the cube's face is 71 to 76% white at every position. Under camera_auto, at the exposure its last end chose by judging the part, it is 1 to 62% white and the cube's logo reads. At the front right the toolhead covers the lens: stock brightens the frame and the cube stays white, while under camera_auto the frame goes dark and the cube reads best"></p>
 
