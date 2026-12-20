@@ -234,7 +234,8 @@ and the measurements.
 
 - **The pack's profiles are rebased to match.** Every Sovol-derived nozzle and
   first-layer temperature is now what the nozzle reached at the old set point,
-  so a print reaches the temperature it did before. PCTG is not rebased.
+  so a print reaches the temperature it did before. PCTG and PHA are not
+  rebased.
 - **Profiles from elsewhere print hotter.** Sovol's stock filaments, or your
   own, now print 5–11 °C hotter at the same number. Lower them by the table in
   `hotend_pt1000.cfg` to keep their result.

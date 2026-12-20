@@ -84,6 +84,7 @@ operator's Zero2, runs 12 and 13 below. On the 1.3.7 tare-tap path, against the
 
 | First layer | Presets | Offset |
 |---|---|---|
+| 195 °C | PHA | +0.05 mm |
 | 223 °C | PLA - Brass | +0.08 mm |
 | 237 °C | PLA - Steel, PLA Silk | +0.10 mm |
 | 242 °C | TPU | +0.11 mm |
@@ -93,8 +94,8 @@ operator's Zero2, runs 12 and 13 below. On the 1.3.7 tare-tap path, against the
 
 These are the profiles' temperatures as rebased for the pack's PT1000 sensor
 reading (`hotend_pt1000.cfg`); each is what the nozzle reached at the old set
-point (230, 245, 250, 265 and 280 °C) on Sovol's sensor curve. PCTG is not
-rebased.
+point (230, 245, 250, 265 and 280 °C) on Sovol's sensor curve. PCTG and PHA
+are not rebased.
 
 k belongs to one machine's nozzle, heater block and probe, so on any other Zero
 it is an estimate. Turn it off on a machine, or use that machine's own k, with

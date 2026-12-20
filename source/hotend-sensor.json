@@ -4,6 +4,7 @@
   "_derivation": "Klipper's LinearResistance (klippy/extras/adc_temperature.py, unmodified in Sovol's 1.3.7, 1.4.7 and Max 2.1.9 trees) computes R = pullup * adc / (1 - adc) and interpolates the table piecewise-linearly in R, extrapolating past either end along the end segment. With the configured 11500 on a real 10000, the R it computes is 1.15 times the sensor's. For a true temperature t, the sensor is R(t) = R0 (1 + A t + B t^2), the Callendar-Van Dusen equation above 0 C. The reported temperature is the table interpolated at R(t) * 11500 / 10000; the rebased set point is the t that reports the old set point, found by bisection, rounded to the nearest degree, halves up.",
   "_evidence": "pi.r measured inside a Zero's heater block and found the stock curve about 5 C cold at 200 C and Klipper's PT1000 on 10000 within IEC 751 class B; his room-temperature fit of the pull-up was 10009 ohm (https://forum.sovol3d.com/t/10515/1). torch measured a stock SV08 MAX with a K-type thermocouple under the sock (https://forum.sovol3d.com/t/extruder-temperatures/8603/4), and a 10 kOhm pull-up predicts both of his room-temperature readings within 0.7 C. The operator's two Zeros read within 0.5% of 10 kOhm at room temperature with QUERY_ADC NAME=extruder PULLUP=10000 (2026-10-31).",
   "_not_rebased": {
+    "PHA": "colorFabb's allPHA temperatures, 190-200 C, are a manufacturer's numbers for the nozzle's real temperature, which the PT1000 reading reports. They are not Sovol's and are not rebased (2026-12-20).",
     "PCTG": "The operator's own preset, not Sovol's: its temperatures stay as set (operator, 2026-10-31). Any filament section whose name contains an entry of exclude_containing keeps its values.",
     "clean_temperatures": "source/filament-clean-temp.json is the pack's proposed commissioning curve, never validated on hardware, and is left as it is. Rebasing it would move each clean temperature about 4 C.",
     "macros": "Temperatures inside the macros (the 150 C probe temperature nozzle_growth.cfg references against, Sovol's 200 C clean fallback, the calibrator's 130 C) are operating points, not profile values, and are left as set.",
@@ -18,5 +19,5 @@
   "real_pullup_resistor": 10000,
   "stock_max_temp": 355,
   "keys": ["temperature", "first_layer_temperature"],
-  "exclude_containing": ["PCTG"]
+  "exclude_containing": ["PCTG", "PHA"]
 }

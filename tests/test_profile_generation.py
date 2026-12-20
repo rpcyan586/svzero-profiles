@@ -369,5 +369,24 @@ class ProfileGenerationTests(unittest.TestCase):
                 self.assertIn(orca_set, text)
                 self.assertIn(start_gcode.ORCA_BED_WAIT, text)
 
+    def test_pha_ships_an_unheated_bed_orca_will_accept(self):
+        # A plate temperature of 0 makes Orca call the filament unsupported on
+        # that plate, so PHA's unheated bed is a nonzero value under the
+        # threshold, on all four plates and both layers.
+        import start_gcode
+        doc = json.loads((ROOT / "bundles/orca-vendor/SVZero/filament/SV Zero PHA.json")
+                         .read_text(encoding="utf-8"))
+        for plate in ("cool", "eng", "hot", "textured"):
+            for suffix in ("", "_initial_layer"):
+                key = "%s_plate_temp%s" % (plate, suffix)
+                with self.subTest(key=key):
+                    value = float(doc[key][0])
+                    self.assertGreater(value, 0)
+                    self.assertLess(value, start_gcode.UNHEATED_BED_BELOW)
+        self.assertEqual(doc["chamber_minimal_temperature"], ["0"])
+        self.assertEqual(doc["additional_cooling_fan_speed"], ["100"])
+        self.assertEqual(doc["close_fan_the_first_x_layers"], ["0"])
+
+
 if __name__ == "__main__":
     unittest.main()

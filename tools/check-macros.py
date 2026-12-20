@@ -342,6 +342,10 @@ def check(path):
                 ("pctg-prefix", Mock(MATERIAL="PCTG-Premium"),
                  "MATERIAL=PCTG-Premium", {}, {}, settled),
                 ("pc", Mock(MATERIAL="PC"), "MATERIAL=PC", {}, {}, settled),
+                # PHA on an unheated bed: its own 155, not the 200 fallback,
+                # and no hold, because the bed target is 0 (2026-12-20).
+                ("pha-unheated", Mock(MATERIAL="PHA"), "MATERIAL=PHA", {}, {},
+                 {"heater_bed": Mock(temperature=21.0, target=0.0)}),
                 # The plate still coming down from a preheat boost: the nozzle
                 # waits at probe_temp, not at the wipe temperature (2026-10-13).
                 ("bed-coming-down", Mock(MATERIAL="ABS"), "MATERIAL=ABS", {}, {},
@@ -1654,6 +1658,7 @@ def check(path):
             ("gcode_macro SET_CLEAN_TEMP", "pctg"): ["M104 S180", "silicone wipe at 180C (pctg)"],
             ("gcode_macro SET_CLEAN_TEMP", "pctg-prefix"): ["M104 S180", "silicone wipe at 180C (pctg)"],
             ("gcode_macro SET_CLEAN_TEMP", "pc"): ["M104 S200", "silicone wipe at 200C (pc)"],
+            ("gcode_macro SET_CLEAN_TEMP", "pha-unheated"): ["M104 S155", "silicone wipe at 155C (pha)"],
             ("gcode_macro _COOLDOWN_START", "pctg"):
                 ["bed 110C to 35C at 2.0C/min, 38 min on schedule (pctg from the slicer)",
                  "VARIABLE=material VALUE='\"pctg\"'"],
