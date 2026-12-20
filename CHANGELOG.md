@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.1
 
 ### Fixed: an unheated bed no longer hangs the start
 
@@ -84,9 +84,13 @@
 - **`CLEAN_NOZZLE`'s final tap is one touch at 3 mm/s**, only to squash ooze.
   Its result was never used.
 - **1.4.x is unchanged.**
-- **On a 1.3.7 Zero** it learned C = −0.121 mm over three prints on
-  2026-12-13, from readings of −0.084, −0.152 and −0.126 mm. No print has
-  applied an adjustment yet.
+- **On a 1.3.7 Zero:**
+  - start-sequence runs without printing, on 2026-12-06, learned C twice
+    (−0.134 and −0.124 mm) and then adjusted by +0.014 and +0.013 mm;
+  - three prints on 2026-12-13 learned C = −0.121 mm, from readings of
+    −0.084, −0.152 and −0.126 mm.
+
+  No print has applied an adjustment yet.
 
 ### Fixed: a print sliced without the pack's profiles never got its retract back
 

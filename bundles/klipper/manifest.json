@@ -19,10 +19,10 @@
         "klipper/config/purge_line.cfg": "59e2c186f29aee00162246af10b39c49f3bd945893cb2a898b13048ba8cc6ab4",
         "klipper/config/start_print.cfg": "7482291e635c349b29f9856b3101cf0e26364754d6e161842ae4a2d99b449260",
         "klipper/config/svzero-1.3.7.cfg": "d01b2e97edfc0200df944f514ac26636a83042744fd373b1d196783b8d6d29e6",
-        "klipper/config/svzero_pack.cfg": "3f3a610b60cc251b3e2e23511838f38bcb7d14de92e0a504872082a1d0e8afe3",
+        "klipper/config/svzero_pack.cfg": "986d4d11f188ff91fca32178cf8e96468c068be352e61c794ce8fd7432c209d9",
         "klipper/config/z_reference.cfg": "27223c1771fe3bfe845289c6b177b114e9b2bbea141856ee1e441f2f92ee2e64"
       },
-      "sha256": "58ba9a443f9e0061e366f3dc1f9e4beec408f9ff56e7303c5ac051251f746d88"
+      "sha256": "03113bee51e7e1e0b790b02a5c5719043016d90e536ce45eac0cffc247bda898"
     },
     "svzero-1.4.x.cfg": {
       "sources": {
@@ -41,9 +41,9 @@
         "klipper/config/purge_line.cfg": "59e2c186f29aee00162246af10b39c49f3bd945893cb2a898b13048ba8cc6ab4",
         "klipper/config/start_print.cfg": "7482291e635c349b29f9856b3101cf0e26364754d6e161842ae4a2d99b449260",
         "klipper/config/svzero-1.4.x.cfg": "2ea29415f3e0fe946cd018032fd9d3fad0a040b5d8db944c9ac66604761fc3ef",
-        "klipper/config/svzero_pack.cfg": "3f3a610b60cc251b3e2e23511838f38bcb7d14de92e0a504872082a1d0e8afe3"
+        "klipper/config/svzero_pack.cfg": "986d4d11f188ff91fca32178cf8e96468c068be352e61c794ce8fd7432c209d9"
       },
-      "sha256": "bf73527328437008614c54f7edade73db5fb4da7b2db16a7d0ba95a26a6a7e39"
+      "sha256": "b474eb293a7403fffeec24eec75ddc6ff53f50ad61d2af2750a3b0f83a5e208d"
     },
     "svzero-python.cfg": {
       "sources": {
