@@ -17,6 +17,7 @@
     "ABS": "The recovered reference case. Bed 110 chamber 60 gives 16.7 min at 1.5 and 4.5 C/min. Deliberately identical to ASA -- no ABS-specific behaviour is defined here, and the re-warm destress cycle some community macros run after the ramp is explicitly NOT implemented.",
     "ASA": "As ABS.",
     "PA": "Semi-crystalline, unlike everything else in this table. Slower cooling raises crystallinity and therefore total shrinkage, so nylon is the one material where a slower ramp can make dimensional accuracy worse. Left at the default rather than slowed, and it should not be slowed without a measurement.",
-    "PC": "The only deviation from the recovered defaults. Highest bed temperature in the set, the largest shrink compensation in our filament profiles at 100.7 percent, and the hardest bond to the plate, so the bed is the binding constraint rather than the chamber. Bed 2.5 C/min makes the bed govern: 110/60 gives 30 min, chamber 0.833 C/min, 72 s cadence, 1.0 C chamber and 3.0 C bed per step."
+    "PC": "The only deviation from the recovered defaults. Highest bed temperature in the set, the largest shrink compensation in our filament profiles at 100.7 percent, and the hardest bond to the plate, so the bed is the binding constraint rather than the chamber. Bed 2.5 C/min makes the bed govern: 110/60 gives 30 min, chamber 0.833 C/min, 72 s cadence, 1.0 C chamber and 3.0 C bed per step.",
+    "PHA": "No row of its own, deliberately (2026-12-20). PHA prints on an unheated bed, so END_PRINT finds the bed target at or below any endpoint and reports nothing to do. 'pha' matches no other key by prefix. If someone heats the bed for it, the default row applies."
   }
 }

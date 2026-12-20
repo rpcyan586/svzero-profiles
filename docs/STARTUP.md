@@ -23,9 +23,9 @@ installed version or measured performance.
 | Slicer | Identify the profile version and invoke preflight before heating. |
 | Slicer / chamber macros | Set the bed target and apply the slicer's chamber policy. Native `M191 S` waits for a rear-sensor minimum; `M141` sets a separate cooling ceiling. The optional Python helper uses its qualified observation/prediction instead. |
 | Slicer | `SET_CLEAN_TEMP MATERIAL=…` selects the cleaning temperature **and starts nozzle heating**; arm material-dependent cooldown. |
-| Slicer | Wait for the bed with `M190`, then call `START_PRINT`. This early wait preserves compatibility with stock Sovol macros. |
-| `START_PRINT` → `CLEAN_NOZZLE` | Home if needed, park over the pad and wait for cleaning temperature. Retract, scrub through cooldown using the taught pad height, wait at probe temperature over the pad, perform the configured final probe and lift. There is no initial brush-datum tap. |
-| `START_PRINT` | Run optional camera tuning, recheck the bed target with `M190`, clear the G-code Z offset and invoke firmware-specific Z calibration, then record the nozzle temperature that Z reference was taken at. Rehome Z and calibrate the bed mesh. Heater targets remain active through this mesh sequence. |
+| Slicer | Wait for the bed with `M190`, then call `START_PRINT`. This early wait preserves compatibility with stock Sovol macros. A first-layer bed under 20 °C means unheated: the bed is set to 0 and nothing waits on it, because Orca cannot express 0 and `M190 S1` never settles. |
+| `START_PRINT` → `CLEAN_NOZZLE` | Home if needed, park over the pad and wait for cleaning temperature. Retract, scrub through cooldown using the taught pad height, wait at probe temperature over the pad, then one touch at 3 mm/s on the plate margin to squash any ooze, and lift. The scrub's depth is the taught pad height; there is no initial brush-datum tap. |
+| `START_PRINT` | Run optional camera tuning, recheck the bed target with `M190`, clear the G-code Z offset and invoke firmware-specific Z calibration, then record the nozzle temperature that Z reference was taken at. Rehome Z and calibrate the bed mesh. On 1.3.7, refine the Z reference (below). Heater targets remain active through this sequence. |
 | `START_PRINT` | Release any remaining chamber-helper bed carry, park over the pad and return to the slicer. |
 | Slicer | PrusaSlicer/SuperSlicer send the print tier's square corner velocity (`SET_VELOCITY_LIMIT SQUARE_CORNER_VELOCITY`, from the print preset's Notes); OrcaSlicer sends it with its first printed feature, from its jerk fields. `END_PRINT` and `CANCEL_PRINT` restore `printer.cfg`'s value. |
 | Slicer | All three send the print tier's X/Y and Z stepper currents from the print preset's Notes: `SVZERO_XY_CURRENT CURRENT=2.4` and `SVZERO_Z_CURRENT CURRENT=1` on Fine to Strength, 3.5 and 1.2 on Draft, Z 0.7 on Precision, whose X/Y current is its mode file's. The pack only lowers the configured current. `END_PRINT` and `CANCEL_PRINT` restore it. |
@@ -63,6 +63,63 @@ This is a firmware/configuration distinction; the tare-tap's pressure sensor
 may still be fitted. Both paths pass the brush's probe temperature explicitly, currently
 150°C, rather than silently taking the calibrator's 130°C default.
 
+### After changing the build sheet
+
+The eddy's saved `calibrate` table belongs to the sheet it was made on. On
+1.4.x the pack's `START_PRINT` keeps using it, so after a sheet change save a
+new one, with the bed at its usual print temperature:
+
+    Z_OFFSET_CALIBRATION METHOD=force_overlay BED_TEMP=100 EXTRUDER_TEMP=150
+    SAVE_CONFIG
+
+(Run on 1.3.7 only so far; on 1.4.x it is Sovol's own forced path, the one
+its `BED_MESH_CALIBRATE` takes when the flag is unset.)
+
+On 1.3.7 every pack print already recalibrates in memory (`force_overlay`
+above), so prints are fine; the saved table still serves `G28 Z` and any mesh
+taken outside a print, so save a new one there too. Clean the nozzle first:
+the calibration's Z reference is its last tare-tap touch, so a blob on the
+nozzle moves it.
+
+Measured on a 1.3.7 Zero, 2026-12-05: a table made on the stock PEI, used on an
+Excite3D sheet, read 1.78 mm for 2.00 mm of Z travel between 1 and 3 mm, so a
+mesh at `horizontal_move_z: 2.0` showed about 11% less relief than the plate
+had. The table saved as above read 2.02. Sovol's firmware sets the LDC1612's
+input divider itself; mainline's `max_sensor_hz` has no counterpart there.
+
+## Z reference refine (1.3.7)
+
+Sovol's `Z_OFFSET_CALIBRATION` anchors the eddy's table to where its last
+tare-tap touch stopped, not to the median of its samples, so one touch at
+3 mm/s sets every print's Z: about 9 µm of scatter, measured over twelve
+repeats on a 1.3.7 Zero. The pack calls it with `SAMPLES=1` (the same Z on
+average, about 7 s instead of 22), then, after `G28 Z` and the mesh, reads the
+plate at Sovol's tap point twice in the frame the print uses: the eddy with its
+coil over the point (E), and the tare-tap: one touch thrown away, then three
+at 0.25 mm/s averaged (R), with the travels at the printer's configured maximum speed and
+acceleration. The Z reference moves by `(R - E) - C`.
+
+- **Why both.** R alone also moves with the plate's tilt, bow and temperature,
+  which the mesh already follows. The eddy sees the same plate at the same
+  point through the same table, so `R - E` keeps only the table's anchoring
+  error.
+- **C is learned once.** The first three prints after installing learn
+  `C`, the mean of `R - E`, and are not adjusted, so they sit where prints
+  always did and no tuned offset moves. Every print after that is moved by its
+  own `(R - E) - C`. `SVZERO_ZREF_RESET` relearns it; that is only needed if
+  the tare-tap or eddy probe speeds, or Sovol's calibration, change.
+- **Guards.** An adjustment over 0.05 mm is skipped with a warning; so is the
+  whole refine if the eddy reads the plate outside -1..2 mm at that point.
+- **Accounting.** The only absolute offset is `START_PRINT`'s
+  `SET_GCODE_OFFSET Z=0`, before calibration. The refine, the slicer's
+  per-profile `Z_ADJUST` and nozzle growth are all relative, and both refine
+  taps run at `probe_temp`, so growth's reference stays right. Nothing re-homes
+  Z after the refine.
+- **Speed.** At 0.5 mm/s the first touch after the tare read 4-10 µm high;
+  at 0.25 mm/s it still read 5-8 µm high in the start sequence, so it is
+  thrown away. Each counted touch scatters about 0.6 µm.
+- **Cost.** About 7-8 s, for an expected 1 µm or so instead of about 9.
+
 ## Nozzle growth compensation
 
 A hotter nozzle reaches further down. Every print's Z reference is taken with
@@ -84,6 +141,7 @@ operator's Zero2, runs 12 and 13 below. On the 1.3.7 tare-tap path, against the
 
 | First layer | Presets | Offset |
 |---|---|---|
+| 195 °C | PHA | +0.05 mm |
 | 223 °C | PLA - Brass | +0.08 mm |
 | 237 °C | PLA - Steel, PLA Silk | +0.10 mm |
 | 242 °C | TPU | +0.11 mm |
@@ -93,8 +151,8 @@ operator's Zero2, runs 12 and 13 below. On the 1.3.7 tare-tap path, against the
 
 These are the profiles' temperatures as rebased for the pack's PT1000 sensor
 reading (`hotend_pt1000.cfg`); each is what the nozzle reached at the old set
-point (230, 245, 250, 265 and 280 °C) on Sovol's sensor curve. PCTG is not
-rebased.
+point (230, 245, 250, 265 and 280 °C) on Sovol's sensor curve. PCTG and PHA
+are not rebased.
 
 k belongs to one machine's nozzle, heater block and probe, so on any other Zero
 it is an estimate. Turn it off on a machine, or use that machine's own k, with

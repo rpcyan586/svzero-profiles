@@ -1,5 +1,74 @@
 # Validation and known limitations
 
+## Candidate 2.2.1
+
+The offline suite passes **353 tests**, with macro rendering on Jinja 2.11.3
+and a clean deterministic rebuild. PS vendor `2.2.1`, Orca `02.02.01.00`.
+
+Profile behaviour changes:
+- a first-layer bed under 20 °C means unheated;
+- a new SV Zero PHA preset;
+- slicer pauses and filament changes send `PAUSE` and `M600`;
+- PrusaSlicer 3 opens 2.x projects.
+
+Macro pack changes:
+- on 1.3.7, the Z reference is refined;
+- a job no pack profile sliced gets its retract back;
+- unloading clears the active Spoolman spool;
+- PHA has its own cleaning row;
+- `camera_auto` streams at 672×456;
+- the chamber preheat helper's asymptote is off by default.
+
+See the [changelog](../CHANGELOG.md).
+
+- **Sliced.** The full matrix produced G-code in SuperSlicer 2.7.62,
+  PrusaSlicer 2.9.8 and OrcaSlicer 2.5.4, with no refused key: 33 slices
+  covering every nozzle, tier, filament and test object. The rows that kept
+  their combination matched the baseline exactly. Adding PHA moved the rest of
+  the covering plan, and those rows are recorded as the new baseline.
+- **The unheated bed, sliced.** PHA and PLA - Brass, 0.4 nozzle, Standard, in
+  all four slicers (PrusaSlicer 3.0.0 too). PHA gets `M140 S0`, no `M190` and
+  `M141 S20`, and `M106 P2 S255` in OrcaSlicer. PLA still gets `M140 S65` and
+  `M190 S65`. Every slicer re-sends PHA's 1 °C as `M140 S1` at layer 2.
+- **The PHA start on a 1.3.7 Zero, without printing,** with the `pha` row in
+  its deployed macros:
+  - `SET_CLEAN_TEMP MATERIAL=PHA` answered "silicone wipe at 155C (pha)",
+    with the nozzle target at 155 and no bed hold;
+  - `M140 S1` left the bed heater at power 0 for 30 s;
+  - with the chamber 17 °C under its ceiling, the exhaust loop kept running at
+    bed target 1 and switched itself off 3 s after `M140 S0`;
+  - `_COOLDOWN_START` reported nothing to do.
+- **Pauses on a 1.3.7 Zero,** with OrcaSlicer jobs: `PAUSE` parked the head
+  and held the nozzle at temperature, and `RESUME` carried the job on. `M600`
+  parked it for a filament change, and `RESUME STATE=filament_change` carried
+  on from there. The nozzle was clogged during these runs, so print quality
+  across a pause is not checked.
+- **The Z reference refine on a 1.3.7 Zero:**
+  - start-sequence runs on 2026-12-06 learned C and then adjusted by +0.014
+    and +0.013 mm;
+  - three prints on 2026-12-13 learned C = −0.121 mm, from readings 68 µm
+    apart.
+- **Unload clears the spool:** on that Zero since 2026-12-07, where it
+  answered "Active spool cleared. Set the next spool before printing."
+- **The retract debt:** that Zero's own Klipper loads the 1.3.7 bundle and
+  runs `M109` and the return macro.
+- **`camera_auto` at 672×456:** measured on both Zeros' stock cameras on
+  2026-11-22.
+- **PHA ships no shrinkage,** by decision. A test fails if any artefact
+  carries a value for it.
+- **Not run on a printer:**
+  - A PHA print, and `START_PRINT` with an unheated bed.
+  - A print that applies the Z reference refine.
+  - A print with the retract debt returned: a job sliced without the pack.
+  - `camera_auto`'s 672×456 in a print. It is not deployed on either Zero
+    now.
+  - A chamber preheat wait since the asymptote went off, so the learned
+    release climb has not planned a release.
+  - Any print on 1.4.x with this release. The maintainer's 1.4.7 Zero cannot
+    move.
+  - PrusaSlicer 3's menu install by hand. Its bundle is in Git, not a
+    download.
+
 ## Candidate 2.2.0
 
 The offline suite passes **316 tests**, with macro rendering on Jinja 2.11.3

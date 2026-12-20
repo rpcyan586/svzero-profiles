@@ -1,6 +1,6 @@
 {
   "name": "SVZero",
-  "version": "02.02.00.00",
+  "version": "02.02.01.00",
   "force_update": "0",
   "description": "SV Zero profile pack \u2014 generated",
   "machine_model_list": [
@@ -287,6 +287,10 @@
     {
       "name": "SV Zero PETG - Steel",
       "sub_path": "filament/SV Zero PETG - Steel.json"
+    },
+    {
+      "name": "SV Zero PHA",
+      "sub_path": "filament/SV Zero PHA.json"
     },
     {
       "name": "SV Zero PLA - Brass",

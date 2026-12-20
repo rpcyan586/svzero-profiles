@@ -14,6 +14,7 @@ values:
     SET_PRINT_STATS_INFO CURRENT_LAYER={layer_num+1}'
   between_objects_gcode: ''
   binary_gcode: false
+  color_change_gcode: M600
   cooling_tube_length: 5.0
   cooling_tube_retraction: 91.5
   end_gcode: 'END_PRINT
@@ -59,6 +60,7 @@ values:
   - 0.0
   max_print_height: 152.4
   parking_pos_retraction: 92.0
+  pause_print_gcode: PAUSE
   remaining_times: true
   extruder_clearance_radius: 65.0
   extruder_clearance_height: 36.0
@@ -74,7 +76,6 @@ values:
   printer_technology: FFF
   printer_notes: SV Zero (Klipper). Place svzero_bed.stl and svzero_bed.svg where SuperSlicer can find
     them.
-  printer_model: SV Zero
 variants:
 - condition: printer.base_model == "SVZERO" and !printer.precision
   id: H1lMuwPT+gAnDin0FtwBiw
@@ -118,7 +119,7 @@ variants:
 
       ;  different MODE refuses the job here, before any heater.
 
-      SVZERO_REQUIRE VERSION=2.2.0 MODE=standard
+      SVZERO_REQUIRE VERSION=2.2.1 MODE=standard
 
       ;  _PREFLIGHT is next so a rejected job costs no heating. It is inert
 
@@ -136,7 +137,13 @@ variants:
 
       ;  preamble has always had it this way round.
 
-      M140 S[first_layer_bed_temperature]
+      ;  A first-layer bed under 20 C means unheated: M140 S0, and no M190.
+
+      ;  Orca needs it (0 there means the plate is unsupported) and the rule is
+
+      ;  the same in every slicer; see UNHEATED_BED_BELOW in tools/start_gcode.py.
+
+      {if first_layer_bed_temperature[0] < 20}M140 S0{else}M140 S{first_layer_bed_temperature[0]}{endif}
 
       ;>>>CHAMBER emitted per slicer -- do not hand-edit
 
@@ -214,7 +221,7 @@ variants:
 
       ;  Stock START_PRINT does not guarantee a settled plate before calibration.
 
-      M190 S[first_layer_bed_temperature]
+      {if first_layer_bed_temperature[0] >= 20}M190 S{first_layer_bed_temperature[0]}{endif}
 
       START_PRINT
 
@@ -326,6 +333,7 @@ variants:
       CLEAR={skirt_distance + skirts * first_layer_extrusion_width[initial_tool] + 2}
 
       SET_PRINT_STATS_INFO TOTAL_LAYER={total_layer_count}'
+    printer_model: SV Zero
   variants:
   - condition: tool.nozzle_diameter == 0.2
     id: v5Cte3cEN/eeV9ceuZWQ0g
@@ -391,7 +399,7 @@ variants:
 
       ;  different MODE refuses the job here, before any heater.
 
-      SVZERO_REQUIRE VERSION=2.2.0 MODE=precision
+      SVZERO_REQUIRE VERSION=2.2.1 MODE=precision
 
       ;  _PREFLIGHT is next so a rejected job costs no heating. It is inert
 
@@ -409,7 +417,13 @@ variants:
 
       ;  preamble has always had it this way round.
 
-      M140 S[first_layer_bed_temperature]
+      ;  A first-layer bed under 20 C means unheated: M140 S0, and no M190.
+
+      ;  Orca needs it (0 there means the plate is unsupported) and the rule is
+
+      ;  the same in every slicer; see UNHEATED_BED_BELOW in tools/start_gcode.py.
+
+      {if first_layer_bed_temperature[0] < 20}M140 S0{else}M140 S{first_layer_bed_temperature[0]}{endif}
 
       ;>>>CHAMBER emitted per slicer -- do not hand-edit
 
@@ -487,7 +501,7 @@ variants:
 
       ;  Stock START_PRINT does not guarantee a settled plate before calibration.
 
-      M190 S[first_layer_bed_temperature]
+      {if first_layer_bed_temperature[0] >= 20}M190 S{first_layer_bed_temperature[0]}{endif}
 
       START_PRINT
 
@@ -599,6 +613,7 @@ variants:
       CLEAR={skirt_distance + skirts * first_layer_extrusion_width[initial_tool] + 2}
 
       SET_PRINT_STATS_INFO TOTAL_LAYER={total_layer_count}'
+    printer_model: SV Zero Precision
     machine_max_feedrate_x:
     - 300.0
     - 200.0

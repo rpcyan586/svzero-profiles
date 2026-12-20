@@ -176,7 +176,10 @@ def check(path):
     settings.setdefault("gcode_macro _BRUSH",
                         Mock(retracted=3.0, owed_max=10.0, retract_f=2700,
                              pad_x_min=-10.0, pad_x_max=-7.3,
-                             pad_y_min=5.5, pad_y_max=39.0))
+                             pad_y_min=5.5, pad_y_max=39.0,
+                             # The debt return for jobs no pack profile sliced
+                             # (_BRUSH_REPAY_AT_HEAT, START_PRINT's flag, M109).
+                             repay_at_heat=0, repay_f=120, min_extrude_temp=150))
     # cooldown.cfg is optional, so chamber_fan.cfg, end_print.cfg and
     # cancel_print.cfg all reach it through `'gcode_macro _COOL_STATE' in
     # printer`. Supply it here so those three render their ramp-aware branch
@@ -216,6 +219,15 @@ def check(path):
     settings.setdefault("gcode_macro _NOZZLE_GROWTH",
                         Mock(mm_per_c=0.0, max_adjust=0.35, ref_temp=-1.0,
                              ref_source="none", applied=0.0))
+    # z_reference.cfg is 1.3.7-only: START_PRINT reaches it through
+    # `'gcode_macro _SVZERO_ZREF' in printer`. Supplied so start_print.cfg
+    # checked on its own renders the call; "zref-absent" removes it.
+    settings.setdefault("gcode_macro _SVZERO_ZREF",
+                        Mock(tap_speed=0.25, tap_samples=3, tap_retract=0.05,
+                             lift_speed=10.0, tolerance=0.05, eddy_samples=2,
+                             eddy_retract=0.5, c_guess=-0.12, margin_learned=0.10, tap_throwaway=1,
+                             margin_unlearned=0.30, learn_prints=3,
+                             limit=0.05, eddy_z=0.0, state="none"))
     printer = Mock(settings)
     printer.update({
         "exclude_object": Mock(objects=[Mock(polygon=box(60, 60, 90, 90))]),
@@ -342,6 +354,10 @@ def check(path):
                 ("pctg-prefix", Mock(MATERIAL="PCTG-Premium"),
                  "MATERIAL=PCTG-Premium", {}, {}, settled),
                 ("pc", Mock(MATERIAL="PC"), "MATERIAL=PC", {}, {}, settled),
+                # PHA on an unheated bed: its own 155, not the 200 fallback,
+                # and no hold, because the bed target is 0 (2026-12-20).
+                ("pha-unheated", Mock(MATERIAL="PHA"), "MATERIAL=PHA", {}, {},
+                 {"heater_bed": Mock(temperature=21.0, target=0.0)}),
                 # The plate still coming down from a preheat boost: the nozzle
                 # waits at probe_temp, not at the wipe temperature (2026-10-13).
                 ("bed-coming-down", Mock(MATERIAL="ABS"), "MATERIAL=ABS", {}, {},
@@ -380,6 +396,10 @@ def check(path):
                  {"probe_pressure": None, "gcode_macro _BRUSH": brush150,
                   "probe_eddy_current eddy": Mock(is_calibrated=False),
                   "save_variables": saved_k}),
+                # z_reference.cfg not installed: no refine call.
+                ("zref-absent", params, "", {}, {},
+                 {"probe_pressure": Mock(last_z_result=0.0),
+                  "gcode_macro _SVZERO_ZREF": None}),
                 # nozzle_growth.cfg not installed: START_PRINT must not name it.
                 ("growth-absent", params, "", {}, {},
                  {"probe_pressure": Mock(last_z_result=0.0),
@@ -390,7 +410,99 @@ def check(path):
                  {"probe_pressure": None,
                   "gcode_macro _global_var": Mock(dict(printer["gcode_macro _global_var"],
                                                        has_z_offset_calibrated=False))}),
+                # The retract debt: a job SVZERO_REQUIRE identified leaves it to
+                # PURGE_LINE; any other arms the return at its first hot M109.
+                # The repay macro is supplied so the guard takes its true side
+                # when start_print.cfg is checked on its own.
+                ("pack-job", params, "", {}, {},
+                 {"probe_pressure": Mock(last_z_result=0.0),
+                  "gcode_macro _SVZERO_PACK": Mock(seen=1, mode="standard", version="2.2.0"),
+                  "gcode_macro _BRUSH_REPAY_AT_HEAT": Mock()}),
+                ("other-job", params, "", {}, {},
+                 {"probe_pressure": Mock(last_z_result=0.0),
+                  "gcode_macro _SVZERO_PACK": Mock(seen=0, mode="standard", version="2.2.0"),
+                  "gcode_macro _BRUSH_REPAY_AT_HEAT": Mock()}),
             ]
+        elif s == "gcode_macro _BRUSH_REPAY_AT_HEAT":
+            # 3 mm scrub (the _BRUSH mock) plus a 4 mm end-of-print debt.
+            owed = Mock(variables=Mock(dict(printer.save_variables.variables, end_retract=4.0)))
+            armed = Mock(dict(printer["gcode_macro _BRUSH"], repay_at_heat=1, retracted=3.0))
+            scenarios = [
+                ("armed-hot", params, "", {}, {"temperature": 270.0, "target": 270.0},
+                 {"gcode_macro _BRUSH": armed, "save_variables": owed}),
+                # 165 C is above min_extrude_temp but under its 20 C margin: a
+                # cold preheat must not spend the flag.
+                ("armed-cold", params, "", {}, {"temperature": 165.0, "target": 165.0},
+                 {"gcode_macro _BRUSH": armed, "save_variables": owed}),
+                ("not-armed", params, "", {}, {"temperature": 270.0, "target": 270.0},
+                 {"save_variables": owed}),
+                # Armed, but PURGE_LINE or an earlier call already paid it.
+                ("armed-nothing-owed", params, "", {}, {"temperature": 270.0, "target": 270.0},
+                 {"gcode_macro _BRUSH": Mock(dict(printer["gcode_macro _BRUSH"],
+                                                  repay_at_heat=1, retracted=0.0))}),
+            ]
+        elif s == "gcode_macro M109":
+            scenarios = [
+                ("heat", Mock(S="270"), "S270", {}, {},
+                 {"gcode_macro _BRUSH_REPAY_AT_HEAT": Mock()}),
+                ("off", Mock(S="0"), "S0", {}, {},
+                 {"gcode_macro _BRUSH_REPAY_AT_HEAT": Mock()}),
+            ]
+        elif s in ("gcode_macro _SVZERO_ZREF", "gcode_macro _SVZERO_ZREF_TAP",
+                   "gcode_macro _SVZERO_ZREF_APPLY", "gcode_macro SVZERO_ZREF_RESET"):
+            # The refine reads Sovol's tap point and the eddy's offsets from
+            # printer.cfg, which no file we ship defines: Zero2's values.
+            zcfg = Mock(settings=Mock(dict(
+                printer.configfile.settings,
+                z_offset_calibration=Mock(endstop_xy_position=[25.0, 20.0]),
+                printer=Mock(dict(printer.configfile.settings.printer,
+                                  max_velocity=1200.0, max_accel=5000.0, max_z_velocity=20.0)),
+                **{"probe_eddy_current eddy": Mock(x_offset=-19.8, y_offset=-0.75, z_offset=3.5)})))
+            zbase = printer["gcode_macro _SVZERO_ZREF"]
+
+            def zref(eddy=3.62, tap=0.0, state="tapped", eddy_z=0.12, **saved):
+                # On entry an earlier job's slower limits; the refine restores them.
+                out = {"configfile": zcfg, "probe": Mock(last_z_result=eddy),
+                       "toolhead": Mock(dict(printer.toolhead, max_velocity=300.0, max_accel=2000.0)),
+                       "probe_pressure": Mock(last_z_result=tap),
+                       "gcode_macro _SVZERO_ZREF": Mock(dict(zbase, state=state, eddy_z=eddy_z))}
+                if saved:
+                    out["save_variables"] = Mock(variables=Mock(dict(
+                        printer.save_variables.variables, **saved)))
+                return out
+            scenarios = {
+                "gcode_macro _SVZERO_ZREF": [("start", params, "", {}, {}, zref())],
+                "gcode_macro _SVZERO_ZREF_TAP": [
+                    # E = 3.62 - 3.5 = 0.12; nothing learned: 0.12 - 0.12 + 0.30.
+                    ("tap", params, "", {}, {}, zref()),
+                    # C learned -0.134: 0.12 - 0.134 + 0.10 = 0.086.
+                    ("tap-learned", params, "", {}, {},
+                     zref(svzero_zref_n=3, svzero_zref_c=-0.134)),
+                    # The throwaway switched off: one probe command only.
+                    ("tap-no-throwaway", params, "", {}, {},
+                     dict(zref(), **{"gcode_macro _SVZERO_ZREF": Mock(dict(zbase, state="tapped", eddy_z=0.12,
+                                                                           tap_throwaway=0))})),
+                    # A homed Zero never reads the plate 2.5 mm up here.
+                    ("eddy-out", params, "", {}, {}, zref(eddy=6.0)),
+                ],
+                "gcode_macro _SVZERO_ZREF_APPLY": [
+                    # First print after install: learn, adjust nothing.
+                    ("learn-first", params, "", {}, {}, zref(tap=0.005)),
+                    # Third: C = (-0.240 + -0.115) / 3 with the earlier sum.
+                    ("learn-last", params, "", {}, {},
+                     zref(tap=0.005, svzero_zref_n=2, svzero_zref_sum=-0.240)),
+                    # Learned C -0.120; this job R - E = 0.005 - 0.12 = -0.115.
+                    ("apply", params, "", {}, {},
+                     zref(tap=0.005, svzero_zref_n=3, svzero_zref_c=-0.120)),
+                    # 0.08 mm off C: a crud touch, not the anchoring error.
+                    ("over-limit", params, "", {}, {},
+                     zref(tap=0.08, svzero_zref_n=3, svzero_zref_c=-0.120)),
+                    # The eddy guard skipped the tap: nothing learned or moved.
+                    ("not-tapped", params, "", {}, {},
+                     zref(state="skipped", svzero_zref_n=3, svzero_zref_c=-0.120)),
+                ],
+                "gcode_macro SVZERO_ZREF_RESET": [("reset", params, "", {}, {}, zref())],
+            }[s]
         elif s == "gcode_macro SVZERO_NOZZLE_GROWTH":
             # Every branch: off, applied, each reason for applying nothing, the
             # magnitude guard, a second call in the same job, and eddy-only
@@ -508,6 +620,24 @@ def check(path):
                 ("precision", Mock(), "", {}, {}, shaper(mode="precision", homed="xyz")),
                 ("printing", Mock(), "", {}, {}, shaper(homed="xyz", state="printing")),
                 ("bad-axis", Mock(AXIS="z"), "AXIS=z", {}, {}, shaper(homed="xyz")),
+            ]
+        elif s == "gcode_macro UNLOAD_FILAMENT":
+            # The active spool is cleared after an unload, except mid-print: a
+            # paused spool swap unloads too, and printing refuses outright.
+            def job(state):
+                return {"print_stats": Mock(state=state, filename="job.gcode")}
+            scenarios = [
+                ("idle", Mock(), "", {}, {}, job("standby")),
+                ("after-print", Mock(), "", {}, {}, job("complete")),
+                ("paused", Mock(), "", {}, {}, job("paused")),
+                ("printing", Mock(), "", {}, {}, job("printing")),
+            ]
+        elif s == "gcode_macro _SVZERO_CLEAR_ACTIVE_SPOOL":
+            # spool_guard=None removes the object: Spoolman may still be in
+            # Moonraker, so the call is made, but nothing is announced.
+            scenarios = [
+                ("guarded", Mock(), "", {}, {}, {"spool_guard": Mock(enabled=True)}),
+                ("unguarded", Mock(), "", {}, {}, {"spool_guard": None}),
             ]
         elif s == "gcode_macro SVZERO_REQUIRE":
             # mode=None leaves the attribute off entirely: a pack section from
@@ -1506,6 +1636,23 @@ def check(path):
                            " measured with the 1.3.7 tare-tap, and the eddy path is"
                            " unmeasured. Nothing applied.")
         expect = {
+            ("gcode_macro START_PRINT", "pack-job"):
+                "SET_GCODE_VARIABLE MACRO=_BRUSH VARIABLE=repay_at_heat VALUE=0",
+            ("gcode_macro START_PRINT", "other-job"):
+                "SET_GCODE_VARIABLE MACRO=_BRUSH VARIABLE=repay_at_heat VALUE=1",
+            ("gcode_macro _BRUSH_REPAY_AT_HEAT", "armed-hot"):
+                ["SET_GCODE_VARIABLE MACRO=_BRUSH VARIABLE=repay_at_heat VALUE=0",
+                 "SAVE_GCODE_STATE NAME=_brush_repay", "M83", "G1 E7.000 F120",
+                 "RESTORE_GCODE_STATE NAME=_brush_repay",
+                 "SET_GCODE_VARIABLE MACRO=_BRUSH VARIABLE=retracted VALUE=0",
+                 "SAVE_VARIABLE VARIABLE=end_retract VALUE=0",
+                 "returned 7.000mm retract debt (3.0 scrub + 4.0 end) at 270.0C"],
+            ("gcode_macro _BRUSH_REPAY_AT_HEAT", "armed-nothing-owed"):
+                "SET_GCODE_VARIABLE MACRO=_BRUSH VARIABLE=repay_at_heat VALUE=0",
+            ("gcode_macro M109", "heat"):
+                ["M104 S270", "TEMPERATURE_WAIT SENSOR=extruder MINIMUM=268.0 MAXIMUM=272.0",
+                 "_BRUSH_REPAY_AT_HEAT"],
+            ("gcode_macro M109", "off"): "M104 S0",
             ("gcode_macro M191", "r-heating"): ["CHAMBER_PREHEAT_WAIT MINIMUM=45.0",
                                                 "the slicer's target"],
             ("gcode_macro M191", "r-cooling"): ["M141 S35.0",
@@ -1565,7 +1712,27 @@ def check(path):
             ("gcode_macro _COOLDOWN_TICK", "settle-cap"):
                 ["the nozzle is still at 250C, above the bed, after 10 min. Ramp starting anyway",
                  "_COOLDOWN_TAKE_OVER"],
-            ("gcode_macro START_PRINT", "tare-tap"): "METHOD=force_overlay",
+            ("gcode_macro START_PRINT", "tare-tap"): ["METHOD=force_overlay", "SAMPLES=1", "_SVZERO_ZREF"],
+            ("gcode_macro _SVZERO_ZREF", "start"): ["SET_VELOCITY_LIMIT VELOCITY=1200.0 ACCEL=5000.0",
+                                                    "G1 Z5 F1200", "G1 X44.800 Y20.750 F72000",
+                                                    "PROBE SAMPLES=2 SAMPLE_RETRACT_DIST=0.5 LIFT_SPEED=20.0 SAMPLES_RESULT=average",
+                                                    "_SVZERO_ZREF_TAP", "RESTORE_GCODE_STATE NAME=svzero_zref",
+                                                    "SET_VELOCITY_LIMIT VELOCITY=300.0 ACCEL=2000.0",
+                                                    "_SVZERO_ZREF_APPLY"],
+            ("gcode_macro _SVZERO_ZREF_TAP", "tap"): ["G1 X25.0 Y20.0 F72000", "G1 Z0.300 F1200", "GET_PRESSURE_TARE",
+                                                      "PROBE_PRESSURE1 PROBE_SPEED=0.25 SAMPLES=1\n",
+                                                      "G91", "G1 Z0.05 F1200",
+                                                      "PROBE_PRESSURE1 PROBE_SPEED=0.25 SAMPLES=3 SAMPLE_RETRACT_DIST=0.05 LIFT_SPEED=10.0",
+                                                      "SAMPLES_RESULT=average", "VALUE='\"tapped\"'"],
+            ("gcode_macro _SVZERO_ZREF_TAP", "tap-learned"): ["G1 Z0.086 F1200", "PROBE_PRESSURE1 PROBE_SPEED=0.25 SAMPLES=3"],
+            ("gcode_macro _SVZERO_ZREF_TAP", "eddy-out"): ["Refine skipped", "VALUE='\"skipped\"'"],
+            ("gcode_macro _SVZERO_ZREF_APPLY", "learn-first"): ["learning 1/3", "svzero_zref_n VALUE=1",
+                                                                "svzero_zref_sum VALUE=-0.115000"],
+            ("gcode_macro _SVZERO_ZREF_APPLY", "learn-last"): ["learned C = -0.1183", "svzero_zref_c VALUE=-0.118333",
+                                                               "svzero_zref_n VALUE=3"],
+            ("gcode_macro _SVZERO_ZREF_APPLY", "apply"): "SET_GCODE_OFFSET Z_ADJUST=0.0050 MOVE=0",
+            ("gcode_macro _SVZERO_ZREF_APPLY", "over-limit"): "skipped: R - E = -0.0400 is 0.0800 mm from C -0.1200",
+            ("gcode_macro SVZERO_ZREF_RESET", "reset"): ["svzero_zref_n VALUE=0", "the next 3 prints"],
             ("gcode_macro START_PRINT", "camera-tuner"): "CAMERA_TUNE STARTUP=1",
             # The reset at the start, then the reference after the calibration.
             # ref_source names the branch: every path also emits the -1.0 reset.
@@ -1654,6 +1821,7 @@ def check(path):
             ("gcode_macro SET_CLEAN_TEMP", "pctg"): ["M104 S180", "silicone wipe at 180C (pctg)"],
             ("gcode_macro SET_CLEAN_TEMP", "pctg-prefix"): ["M104 S180", "silicone wipe at 180C (pctg)"],
             ("gcode_macro SET_CLEAN_TEMP", "pc"): ["M104 S200", "silicone wipe at 200C (pc)"],
+            ("gcode_macro SET_CLEAN_TEMP", "pha-unheated"): ["M104 S155", "silicone wipe at 155C (pha)"],
             ("gcode_macro _COOLDOWN_START", "pctg"):
                 ["bed 110C to 35C at 2.0C/min, 38 min on schedule (pctg from the slicer)",
                  "VARIABLE=material VALUE='\"pctg\"'"],
@@ -1889,9 +2057,22 @@ def check(path):
             # Renormalization: scaled down, and never silent about it.
             ("gcode_macro SET_LED", "chain-over"): "renormalized",
             ("gcode_macro SET_LED", "index-over"): "renormalized",
+            ("gcode_macro UNLOAD_FILAMENT", "idle"): ["G1 E-50 F300", "_SVZERO_CLEAR_ACTIVE_SPOOL"],
+            ("gcode_macro UNLOAD_FILAMENT", "after-print"): "_SVZERO_CLEAR_ACTIVE_SPOOL",
+            ("gcode_macro UNLOAD_FILAMENT", "paused"): "G1 E-50 F300",
+            ("gcode_macro _SVZERO_CLEAR_ACTIVE_SPOOL", "guarded"): "Active spool cleared",
         }
         # The inactive tick must produce nothing at all.
         forbid = {("gcode_macro SET_LED", "other-led"): "INDEX=20",
+                  # A paused swap keeps the spool; printing refuses the unload.
+                  ("gcode_macro UNLOAD_FILAMENT", "paused"): "_SVZERO_CLEAR_ACTIVE_SPOOL",
+                  ("gcode_macro UNLOAD_FILAMENT", "printing"): "_SVZERO_CLEAR_ACTIVE_SPOOL",
+                  ("gcode_macro _SVZERO_CLEAR_ACTIVE_SPOOL", "unguarded"): "RESPOND",
+                  # The debt comes back only hot, only once, only when armed.
+                  ("gcode_macro _BRUSH_REPAY_AT_HEAT", "armed-cold"): ["G1 E", "repay_at_heat"],
+                  ("gcode_macro _BRUSH_REPAY_AT_HEAT", "not-armed"): ["G1 E", "repay_at_heat"],
+                  ("gcode_macro _BRUSH_REPAY_AT_HEAT", "armed-nothing-owed"): "G1 E",
+                  ("gcode_macro M109", "off"): ["TEMPERATURE_WAIT", "_BRUSH_REPAY_AT_HEAT"],
                   # A refused or impossible request changes nothing.
                   ("gcode_macro SVZERO_XY_CURRENT", "raise"): "SET_TMC_CURRENT",
                   ("gcode_macro SVZERO_XY_CURRENT", "none"): "SET_TMC_CURRENT",
@@ -1920,7 +2101,17 @@ def check(path):
                   # heat-up and a contact probe on EVERY print.
                   ("gcode_macro START_PRINT", "tare-tap"): ["CAMERA_TUNE", "has_z_offset_calibrated"],
                   # 1.4.1-1.4.2 eddy firmware has no flag: nothing to set.
-                  ("gcode_macro START_PRINT", "eddy-only"): ["METHOD=force_overlay", "CAMERA_TUNE", "has_z_offset_calibrated"],
+                  ("gcode_macro START_PRINT", "eddy-only"): ["METHOD=force_overlay", "CAMERA_TUNE", "has_z_offset_calibrated",
+                                                             "_SVZERO_ZREF", "SAMPLES=1"],
+                  # z_reference.cfg absent: no call to a macro that isn't there.
+                  ("gcode_macro START_PRINT", "zref-absent"): "_SVZERO_ZREF",
+                  # Learning or skipping moves nothing; the skipped tap learns nothing.
+                  ("gcode_macro _SVZERO_ZREF_APPLY", "learn-first"): "SET_GCODE_OFFSET",
+                  ("gcode_macro _SVZERO_ZREF_APPLY", "learn-last"): "SET_GCODE_OFFSET",
+                  ("gcode_macro _SVZERO_ZREF_APPLY", "over-limit"): "SET_GCODE_OFFSET",
+                  ("gcode_macro _SVZERO_ZREF_APPLY", "not-tapped"): ["SET_GCODE_OFFSET", "SAVE_VARIABLE"],
+                  ("gcode_macro _SVZERO_ZREF_TAP", "eddy-out"): ["PROBE_PRESSURE1", "GET_PRESSURE_TARE"],
+                  ("gcode_macro _SVZERO_ZREF_TAP", "tap-no-throwaway"): ["SAMPLES=1", "G91"],
                   # Eddy paths never force the overlay and never take probe_temp,
                   # or any temperature, as a reference: calibrated or not, off.
                   ("gcode_macro START_PRINT", "growth-eddy-off-calibrated"):
@@ -2104,7 +2295,11 @@ def check(path):
                   ("gcode_macro SVZERO_REQUIRE", "mode-match-switch"): None,
                   ("gcode_macro SVZERO_MODE", "ask"): "svzero_mode_switch filename= mode=precision",
                   ("gcode_macro SVZERO_MODE", "off"): None,
-                  ("gcode_macro SVZERO_MODE", "already"): None}
+                  ("gcode_macro SVZERO_MODE", "already"): None,
+                  ("gcode_macro _SVZERO_CLEAR_ACTIVE_SPOOL", "guarded"):
+                      "spoolman_set_active_spool spool_id=None",
+                  ("gcode_macro _SVZERO_CLEAR_ACTIVE_SPOOL", "unguarded"):
+                      "spoolman_set_active_spool spool_id=None"}
 
         # Everything defined above without a printer patch gets an empty one.
         if s == "gcode_macro SVZERO_SHAPER_CALIBRATE":

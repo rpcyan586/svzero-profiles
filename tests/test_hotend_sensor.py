@@ -67,13 +67,19 @@ class HotendSensorTests(unittest.TestCase):
         self.assertAlmostEqual(k, measured * 130 / span, delta=5e-6)
 
     def test_sovol_derived_presets_are_rebased_and_pctg_is_not(self):
+        # PCTG (the operator's own) and PHA (colorFabb's real temperatures,
+        # 2026-12-20) are the exclusions; both must keep their values.
+        excluded = SENSOR["exclude_containing"]
+        self.assertEqual(sorted(excluded), ["PCTG", "PHA"])
         source = G.sections_from_tree(G.load("presets.json"), G.load("model.json"))
         model = G.load("model.json")
         ss = G.sections_from_tree(G.load("presets.json"), model)
         G.derive(model, ss, G.load("keymap.json"))
-        pctg = [s for s in ss if s.startswith("filament:") and "PCTG" in s]
-        self.assertTrue(pctg)
-        for sec in pctg:
+        kept = [s for s in ss if s.startswith("filament:")
+                and any(name in s for name in excluded)]
+        for name in excluded:
+            self.assertTrue([s for s in kept if name in s], name)
+        for sec in kept:
             for key in SENSOR["keys"]:
                 if key in source[sec]:
                     with self.subTest(section=sec, key=key):
@@ -81,7 +87,7 @@ class HotendSensorTests(unittest.TestCase):
         for doc_path in ORCA.glob("SV Zero *.json"):
             doc = json.loads(doc_path.read_text(encoding="utf-8"))
             with self.subTest(preset=doc_path.stem):
-                if "PCTG" in doc_path.stem:
+                if any(name in doc_path.stem for name in excluded):
                     self.assertNotIn("[PT1000]", "".join(doc.get("filament_notes", [""])))
                 elif "nozzle_temperature" in doc:
                     self.assertIn("[PT1000]", "".join(doc.get("filament_notes", [""])))

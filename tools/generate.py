@@ -249,6 +249,44 @@ def inject_chamber(secs, target):
     return n
 
 
+# The purge clearance's line width, as the master writes it.
+PS_CLEAR_WIDTH = "skirts * first_layer_extrusion_width"
+
+
+def ps_dialect(secs, ps3=False):
+    """Every PrusaSlicer 2 artefact's G-code in PrusaSlicer's dialect, in place.
+
+    One step for the config bundle, the loose presets, the vendor bundle and
+    the PS3 input alike. The vendor bundle had no step at all until 2026-12-13
+    and shipped the master's chamber line, M141 with no M191 wait.
+
+    PS2's G-code must also slice in PrusaSlicer 3. PS3 opens a project saved
+    by 2.x through ConfigLegacy.cpp and keeps its custom G-code as it is, and
+    there first_layer_extrusion_width is a per-tool vector that has to be
+    indexed, while 2.9 refuses an index on its scalar. PURGE_LINE's CLEAR
+    failed the export that way on alpha15 (2026-12-13). No expression tells
+    the two apart: 2.9.8 has no `version` in custom G-code, and size(),
+    empty() and is_nil() throw on the other dialect's type in both. So PS2's
+    CLEAR takes the width as the presets' own fraction of the nozzle, through
+    nozzle_diameter, which is a vector in both. A first-layer width edited by
+    hand no longer moves the clearance, which keeps its 2 mm margin. `ps3`
+    leaves the master's width for emit_ps3, which indexes it exactly.
+    """
+    inject_chamber(secs, "ps")
+    if ps3:
+        return
+    widths = {str(flatten(secs, n).get("first_layer_extrusion_width"))
+              for n in secs if n.startswith("print:") and not n.startswith("print:*")}
+    if len(widths) != 1 or not next(iter(widths)).endswith("%"):
+        raise SystemExit("PS2 CLEAR wants one first_layer_extrusion_width percentage "
+                         "across the print presets, got %s" % sorted(widths))
+    width = "skirts * %g * nozzle_diameter[initial_tool]" % (float(widths.pop()[:-1]) / 100)
+    for kv in secs.values():
+        g = kv.get("start_gcode")
+        if g and PS_CLEAR_WIDTH in g:
+            kv["start_gcode"] = g.replace(PS_CLEAR_WIDTH, width)
+
+
 def strip_hidden(model, secs):
     """Drop tiers the model marks `hidden` from an OUTGOING artefact.
 
@@ -1001,10 +1039,11 @@ def apply_modes(model, ss):
 
     The printer is authored in presets.json with what is chosen by hand (z-hop
     off, the minimum layer). What the mode file enforces comes from model.json
-    modes: the motion ceiling, and SVZERO_REQUIRE naming the mode in the start
+    modes: the motion ceiling, SVZERO_REQUIRE naming the mode in the start
     G-code -- which is what lets the handshake refuse a job sliced for the
-    other mode. Then the tier rule a ratio cannot express, the outer-wall cap,
-    and the filaments a mode excludes.
+    other mode -- and the printer_model PrusaSlicer 3 matches a 2.x project
+    by. Then the tier rule a ratio cannot express, the outer-wall cap, and the
+    filaments a mode excludes.
     """
     changed = 0
     sm = model["speed_model"]
@@ -1025,6 +1064,8 @@ def apply_modes(model, ss):
                 raise SystemExit("%s: expected one SVZERO_REQUIRE ... MODE=standard, found %d"
                                  % (sec_name, g.count("MODE=standard")))
             want = {"start_gcode": g.replace("MODE=standard", "MODE=%s" % name)}
+            if m.get("printer_model"):
+                want["printer_model"] = m["printer_model"]
             for key, value in (("machine_max_feedrate_x", mach["max_velocity"]),
                                ("machine_max_feedrate_y", mach["max_velocity"]),
                                ("machine_max_acceleration_extruding", mach["max_accel"]),
@@ -1209,7 +1250,7 @@ def apply_flow_model(model, ss):
 
 
 PS_TARGET = "2.9.6"          # overwritten from model.json in main()
-PS_CONFIG_VERSION = "2.2.0"  # vendor bundle version; must match the .idx entry
+PS_CONFIG_VERSION = "2.2.1"  # vendor bundle version; must match the .idx entry
 PS_MIN_VERSION = "2.6.0"     # .idx gate -- above the installed PS, the vendor is ignored
 
 
@@ -1495,6 +1536,22 @@ def printer_layer_limits(ss, nozzle, printer_name=None):
     printer = flatten(ss, "printer:%s" % (printer_name or "SV Zero %sn" % nozzle))
     return {key: "%g" % layer_mm(printer[key], nozzle)
             for key in ("min_layer_height", "max_layer_height")}
+
+
+def pause_keys(ss, nozzle):
+    """Pause and filament change, one source for both Orca machine emitters.
+
+    Authored once on the printer (pause_print_gcode, color_change_gcode; see
+    _why_pause_gcode in presets.json) and carried here because the Orca
+    machines start from Sovol's preset, which leaves both empty: a layer pause
+    then emits only a comment and a filament change a bare Tn the Zero does not
+    know. manual_filament_change keeps a two-filament job from running M600
+    before the first layer, and drops the Tn lines.
+    """
+    printer = flatten(ss, "printer:SV Zero %sn" % nozzle)
+    return {"machine_pause_gcode": printer["pause_print_gcode"],
+            "change_filament_gcode": printer["color_change_gcode"],
+            "manual_filament_change": "1"}
 
 
 def check_layer_limits(model, ss):
@@ -1980,6 +2037,8 @@ def emit_ps_vendor(model, ss, out_dir):
     section in PrusaSlicer.ini naming the model and its enabled variants.
     """
     ss, _ = strip_hidden(model, ss)
+    ss = collections.OrderedDict((k, collections.OrderedDict(v)) for k, v in ss.items())
+    ps_dialect(ss)
     os.makedirs(out_dir, exist_ok=True)
     # machine.nozzles, not layer_heights.keys() -- layer_heights carries "_note"
     # and friends, which would be emitted as a nozzle variant named _note.
@@ -2063,7 +2122,7 @@ def emit_ps(model, ss, out_path):
     """
     pub, _ = strip_hidden(model, ss)
     pub = collections.OrderedDict((k, collections.OrderedDict(v)) for k, v in pub.items())
-    inject_chamber(pub, "ps")
+    ps_dialect(pub)
     out, dropped = ps_bundle_resolve(pub)
     write_ini(out_path, out, "PrusaSlicer bundle, derived from the SuperSlicer master",
               target=("PrusaSlicer", PS_TARGET))
@@ -2453,6 +2512,7 @@ def emit_orca(model, ss, keymap, out_dir):
             mach["nozzle_diameter"] = [noz]
             mach["printer_variant"] = noz
             mach.update({key: [value] for key, value in printer_layer_limits(ss, noz).items()})
+            mach.update(pause_keys(ss, noz))
             mach["gcode_flavor"] = "klipper"
             # PINNED, not left to Orca's default, even though the default is
             # already 1. Three things have to agree here and only one of them
@@ -2923,6 +2983,7 @@ def emit_orca_vendor(model, ss, out_dir):
         m["printer_variant"] = noz
         m["nozzle_diameter"] = [noz]
         m.update({key: [value] for key, value in printer_layer_limits(ss, noz).items()})
+        m.update(pause_keys(ss, noz))
         # z-hop is machine scope in Orca and printer scope in PS/SS, so it is
         # authored once on the printer variant and copied here. Without this the
         # machines carried Sovol's 0.4 for every nozzle, including the 1.0 where
@@ -3264,7 +3325,7 @@ def main():
         pub_pp, _ = strip_hidden(model, ss)
         pub_pp = collections.OrderedDict(
             (k, collections.OrderedDict(v)) for k, v in pub_pp.items())
-        inject_chamber(pub_pp, "ps")
+        ps_dialect(pub_pp)
         n = emit_ps_presets(pub_pp, os.path.join(ROOT, "bundles", "ps-presets"))
         print("  wrote %d PrusaSlicer per-preset .ini files" % n)
     if "orca" in emit:
@@ -3298,12 +3359,13 @@ def main():
         # PrusaSlicer 3.0. Separate module because it shares an option
         # vocabulary with PS2 and essentially nothing else -- see the header of
         # emit_ps3.py. Its input is the flattened PrusaSlicer 2 presets, built
-        # here exactly as --emit ps-presets builds them, as INI text.
+        # here as --emit ps-presets builds them, as INI text, but with the
+        # master's first-layer width in CLEAR (see ps_dialect).
         import emit_ps3
         pub_pp, _ = strip_hidden(model, ss)
         pub_pp = collections.OrderedDict(
             (k, collections.OrderedDict(v)) for k, v in pub_pp.items())
-        inject_chamber(pub_pp, "ps")
+        ps_dialect(pub_pp, ps3=True)
         presets = {"printer": {}, "print": {}, "filament": {}}
         for kind, preset, kv in ps_preset_values(pub_pp):
             presets[kind][preset] = {k: ini_value(v, k) for k, v in kv.items()}

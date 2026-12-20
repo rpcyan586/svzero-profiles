@@ -10,7 +10,8 @@
 [Checksums](https://github.com/rpcyan586/svzero-profiles/releases/download/v2.2.0/SHA256SUMS) ·
 [All releases](https://github.com/rpcyan586/svzero-profiles/releases)
 
-Each ZIP includes its installation guide and the optional printer macro pack.
+Each ZIP includes its installation guide and the printer macro pack the
+profiles are written for.
 
 Profiles for **OrcaSlicer, PrusaSlicer and SuperSlicer** on the
 Sovol Zero, and an alpha bundle for PrusaSlicer 3 in Git, not yet a download.
@@ -32,6 +33,8 @@ are starting points, not evidence that a nozzle fits or has been flow-calibrated
 
 <p><img src="docs/images/hotend-pt1000.png" alt="Sovol's stock hotend table against Klipper's PT1000 on the Zero's 10 kOhm pull-up: set 200 C and the nozzle reaches 195, set 300 and it reaches 290, with atomique13's thermocouple readings and pi.r's reading inside the block beside the curve. Below, each filament's 2.1.2 temperature, its 2.2.0 temperature, and what stock firmware reaches at the 2.2.0 number; PCTG keeps 260"></p>
 
+<p><img src="docs/images/camera-before-after.png" alt="A Zero's stock camera with a yellow Voron cube on the plate and the toolhead at five places. Under the camera's own auto exposure the cube's face is 71 to 76% white at every position. Under camera_auto, at the exposure its last end chose by judging the part, it is 1 to 62% white and the cube's logo reads. At the front right the toolhead covers the lens: stock brightens the frame and the cube stays white, while under camera_auto the frame goes dark and the cube reads best"></p>
+
 <p>
 <img src="docs/images/presets.png" width="49%" alt="Every print preset by nozzle and tier, 56 across 10 nozzles, with precision on 0.2 to 0.4">
 <img src="docs/images/bed-boost.png" width="49%" alt="Bed boost against none from a 27 C box: 13.3 minutes to the chamber soak against 25.6">
@@ -40,17 +43,21 @@ are starting points, not evidence that a nozzle fits or has been flow-calibrated
 <img src="docs/images/cooldown.png" width="49%" alt="The controlled cooldown against the bed switched off, as stock does">
 <img src="docs/images/fan-strength.png" width="49%" alt="How much each fan pulls from the plate, behind the cooldown fan weighting">
 <img src="docs/images/camera-auto.png" width="49%" alt="camera_auto over four prints on a Zero's stock camera as a desk lamp came and went: each print's end tries up to three exposures with the part in frame and keeps the sharpest per unit of noise under 2% clipped, and its plate brightness becomes the next start's target. With the lamp aimed in, the next start read 79 and stepped back to 44 against 43; with the lamp off it climbed to the 600 exposure cap. Gain stays at 0, and the camera's own white balance stays on">
+<img src="docs/images/camera-framing.png" width="49%" alt="What each stream size keeps of the stock camera's native 1280 by 720 frame on a Zero, with the paths of the build area's front-left and rear-right corners as the bed drops: 800 by 480, what stock gets, loses about 40 px on each side; 672 by 456, the default, keeps both corners at every height and drops most of the room seen through the door; 640 by 480 clears the right leadscrew area, where Obico is prone to false positives, but loses the rear-right corner until the bed is about 50 mm down. The camera scales and crops, and crowsnest passes it through">
 </p>
 
 ## Try the profiles
 
-Start with **profiles only** on stock Sovol firmware. Added printer macros and
-Python helpers are optional. Public startup retains `PURGE_LINE` and a priming
-skirt: stock firmware warns about the missing macro and continues; the skirt
-provides priming. Do not disable it unless another priming routine is installed.
-The profiles' temperatures are set for the macro pack's PT1000 reading of the
-hotend, so on stock firmware the nozzle runs 5–9 °C below them; the download
-README says how to correct that.
+Install the profiles with the macro pack for your firmware. The profiles'
+temperatures are set for its PT1000 reading of the hotend, and their start
+G-code calls its chamber control, nozzle cleaning and purge. The Python helpers
+are optional.
+
+The profiles also run on stock Sovol firmware without the pack, which helps
+when debugging. Stock firmware warns about each missing macro and continues,
+and the priming skirt stands in for `PURGE_LINE`: do not disable it unless
+another priming routine is installed. The nozzle then runs 5–9 °C below the
+profiles' temperatures; the download README says how to correct that.
 
 Download the ZIP named for your slicer and follow its included README. Its
 installation layout can differ from the development checkout below. See the
@@ -92,7 +99,7 @@ settings when your machine uses a lower acceleration limit than stock.
 Windows/macOS manual installation needs feedback; it has not been tested
 by this project.
 
-## Optional enhancements
+## What each part adds
 
 | Install | Gain | Without it |
 |---|---|---|

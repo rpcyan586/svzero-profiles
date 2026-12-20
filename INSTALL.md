@@ -1,13 +1,14 @@
-# Installation and optional upgrades
+# Installation and upgrades
 
 This is the full guide for a **Git checkout**. Slicer ZIPs carry their own
-README and a shorter `INSTALL.md` for the consolidated optional macro pack.
+README and a shorter `INSTALL.md` for the consolidated macro pack.
 Use the paths in your download when installing from a ZIP. Clone the repository
 for individual feature configurations, development tools or fan/camera extras.
 
-**Start with the slicer profiles. No printer changes or Python modules are
-required for basic printing on stock Sovol Zero 1.3.7 or 1.4.x.** Here “stock”
-means Sovol's shipped Klipper configuration and macros, including `START_PRINT`
+**Install the slicer profiles with the macro pack for your firmware.** The
+profiles' temperatures are set for its PT1000 reading of the hotend. They also
+print on stock Sovol Zero 1.3.7 or 1.4.x without it, with the nozzle 5–9 °C
+cold, and no Python modules are required either way. Here “stock” means Sovol's shipped Klipper configuration and macros, including `START_PRINT`
 and `END_PRINT`; this is not a universal profile for a bare upstream Klipper
 installation or another printer.
 
@@ -126,7 +127,7 @@ For an isolated trial, use the public installer with a new data directory;
 see [the quick start](README.md#try-the-profiles). The public installer
 keeps skirts enabled. Configure printer connections in your slicer.
 
-## 2. Optional macro pack, without Python
+## 2. The macro pack, without Python
 
 Back up the current configuration. Copy **one file** from `bundles/klipper/`
 into `~/printer_data/config/svzero/` on the printer:
@@ -234,7 +235,8 @@ and the measurements.
 
 - **The pack's profiles are rebased to match.** Every Sovol-derived nozzle and
   first-layer temperature is now what the nozzle reached at the old set point,
-  so a print reaches the temperature it did before. PCTG is not rebased.
+  so a print reaches the temperature it did before. PCTG and PHA are not
+  rebased.
 - **Profiles from elsewhere print hotter.** Sovol's stock filaments, or your
   own, now print 5–11 °C hotter at the same number. Lower them by the table in
   `hotend_pt1000.cfg` to keep their result.
@@ -333,6 +335,8 @@ The native macro path then takes over.
 For the stock camera under stock crowsnest. It uses only what the stock image
 ships: `v4l2-ctl`, `ffmpeg`, crowsnest's snapshot and NumPy in klippy-env.
 
+<p><img src="docs/images/camera-before-after.png" alt="A Zero's stock camera with a yellow Voron cube on the plate and the toolhead at five places. Under the camera's own auto exposure the cube's face is 71 to 76% white at every position. Under camera_auto, at the exposure its last end chose by judging the part, it is 1 to 62% white and the cube's logo reads. At the front right the toolhead covers the lens: stock brightens the frame and the cube stays white, while under camera_auto the frame goes dark and the cube reads best"></p>
+
 1. Copy `camera_auto.py` into `~/klipper/klippy/extras/` and `camera_auto.cfg`
    into `~/printer_data/config/svzero/`.
 2. Add `[include svzero/camera_auto.cfg]` after the pack's includes and restart
@@ -340,8 +344,8 @@ ships: `v4l2-ctl`, `ffmpeg`, crowsnest's snapshot and NumPy in klippy-env.
 3. Check what it measures. Open `http://<printer>:8080/?action=snapshot`: the
    frame is upside down, as the camera is. `roi` in `camera_auto.cfg` is a crop
    of that frame, as fractions. It is not the plate, which moves with the bed's
-   Z. The default keeps the central 80%; crop further to drop the room seen
-   through the door and lid in your view.
+   Z. The default keeps the central 80%; crop further to drop anything outside
+   the machine that is still in your view.
 
 What it does, once installed:
 
@@ -354,6 +358,28 @@ What it does, once installed:
   band, and writes it into `crowsnest.conf`'s `v4l2ctl` line. Crowsnest applies
   that on every start, so a restart begins there too. The original file is
   kept once as `crowsnest.conf.camera-auto-orig`.
+- **It sets the stream to 672×456**, written into `crowsnest.conf`'s
+  `resolution` at the next start or end where it differs. Crowsnest picks it up
+  the next time it starts: restart crowsnest from Mainsail's power menu, under
+  services, or reboot. camera_auto never restarts it, so a print's stream is
+  not cut. The camera does the scaling and cropping itself and crowsnest passes
+  it through, so it costs no CPU.
+
+<p><img src="docs/images/camera-framing.png" alt="The stock camera's native 1280 by 720 frame on a Zero, with what each size keeps, widest first, and the paths of the build area's front-left and rear-right corners as the bed drops from the first layer to Z 100: 800 by 480, what stock gets, loses about 40 px on each side; 672 by 456, the default, keeps both corners at every height, the rear-right within about 20 px of its edge at the first layer, drops most of the room seen through the door, and its right edge runs along the right leadscrew; 640 by 480 is 4:3 and clears the right leadscrew area, where Obico is prone to false positives, but loses the rear-right corner until the bed is about 50 mm down"></p>
+
+To pick another size, uncomment `resolution:` in `camera_auto.cfg` and set it
+to one of the camera's own:
+
+| `resolution` | What it keeps | Frame |
+|---|---|---|
+| `1280x720` | native, the whole sensor: barely sharper, less noisy once a viewer shrinks it | 100–170 KB |
+| `800x480` | what a stock image gets: Sovol asks for 720×540, which the camera does not offer | 39–46 KB |
+| `672x456` | the default: the whole plate, without most of the room seen through the door; the right edge runs along the front-right leadscrew | 34–44 KB |
+| `640x480` | 4:3, about 50 px more off each side: clears the front-right leadscrew area, where Obico is prone to false positives, but loses the build area's rear-right corner until the bed is about 50 mm down | about 34 KB |
+| `keep` | leaves crowsnest's resolution as it is | |
+
+Then restart the Klipper service while idle, run `CAMERA_AUTO PHASE=start` (or
+print once), and restart crowsnest. The file's comments give the measurements.
 
 It moves, heats and lights nothing, and runs no G-code.
 
@@ -446,7 +472,8 @@ file included last, before `SAVE_CONFIG`, so an update does not replace them.
 **A Sovol OTA or factory reset undoes part of the install.** Both copy Sovol's
 stock `printer.cfg` and `saved_variables.cfg` over yours. The first drops the
 pack's include, and the second drops every learned value: the chamber loop's
-`ch_*`, the preheat's fall rate and ETA profile, and a saved nozzle-growth k.
+`ch_*`, the preheat's fall rate, release climb and ETA profile, and a saved
+nozzle-growth k.
 Add the include back. The learned values rebuild over the next prints, and a k
 you measured has to be saved again.
 

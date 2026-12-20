@@ -247,6 +247,37 @@ class ProfileGenerationTests(unittest.TestCase):
                     self.assertGreaterEqual(height + 1e-9, bounds[0])
                     self.assertLessEqual(height, bounds[1] + 1e-9)
 
+    def test_pause_and_filament_change_reach_every_printer_in_all_slicers(self):
+        # Stock Zero firmware (1.3.7 and 1.4.7) has PAUSE, RESUME and M600 and no
+        # M601 or Tn. Unset, PrusaSlicer pauses with M601, SuperSlicer and Orca
+        # send nothing, and Orca sends a bare Tn for a filament change.
+        bundles = ROOT / "bundles"
+        for relative in ("SVZero_SuperSlicer.ini", "SVZero_PrusaSlicer.ini", "ps-vendor/SVZero.ini"):
+            sections = G.parse_ini(bundles / relative)
+            names = [n for n in sections if re.match(r"printer:SV Zero .*\dn$", n)]
+            self.assertTrue(names, relative)
+            for name in names:
+                with self.subTest(bundle=relative, printer=name):
+                    flat = G.flatten(sections, name)
+                    self.assertEqual(flat["pause_print_gcode"], "PAUSE")
+                    self.assertEqual(flat["color_change_gcode"], "M600")
+        for path in sorted([*(bundles / "ps-presets/printer").glob("*.ini"),
+                            *(bundles / "ss-presets/printer").glob("*.ini")]):
+            values = dict(line.split(" = ", 1) for line in path.read_text().splitlines()
+                          if " = " in line and not line.startswith("#"))
+            with self.subTest(preset="%s/%s" % (path.parent.parent.name, path.name)):
+                self.assertEqual(values["pause_print_gcode"], "PAUSE")
+                self.assertEqual(values["color_change_gcode"], "M600")
+        machines = sorted((bundles / "orca-vendor/SVZero/machine").glob("SV Zero*nozzle.json"))
+        self.assertTrue(machines)
+        for path in machines:
+            machine = json.loads(path.read_text())
+            with self.subTest(machine=path.name):
+                self.assertEqual(machine["machine_pause_gcode"], "PAUSE")
+                self.assertEqual(machine["change_filament_gcode"], "M600")
+                # Without it a two-filament job runs M600 before the first layer.
+                self.assertEqual(machine["manual_filament_change"], "1")
+
     def test_invalid_machine_limits_are_rejected(self):
         model = G.load("model.json")
         for low, high in (("0", "80%"), ("80%", "20%"), ("20%", "101%"), ("20%", "nan")):
@@ -316,6 +347,76 @@ class ProfileGenerationTests(unittest.TestCase):
                 self.assertGreaterEqual(float(p["tree_support_tip_diameter"]), float(nozzle))
                 self.assertGreaterEqual(float(p["tree_support_branch_diameter_organic"]),
                                         2 * float(nozzle))
+
+    def test_unheated_bed_rule_is_the_same_in_every_slicer(self):
+        # 2026-12-20. Under UNHEATED_BED_BELOW the start G-code sets the bed
+        # to 0 and never waits on it: Orca cannot say "unheated" (0 means the
+        # plate is unsupported), and 1 C passed to M190 hangs the job on the
+        # Zero's PID bed and on Sovol's own M190 macro. Orca's text lives in
+        # start_gcode.py and PrusaSlicer's/SuperSlicer's in presets.json, so
+        # this ties the two to one threshold, in the source and in every
+        # shipped artefact.
+        import start_gcode
+        limit = start_gcode.UNHEATED_BED_BELOW
+        ps_set = ("{if first_layer_bed_temperature[0] < %d}M140 S0"
+                  "{else}M140 S{first_layer_bed_temperature[0]}{endif}" % limit)
+        ps_wait = ("{if first_layer_bed_temperature[0] >= %d}"
+                   "M190 S{first_layer_bed_temperature[0]}{endif}" % limit)
+        orca_set = ("{if bed_temperature_initial_layer_single < %d}M140 S0"
+                    "{else}M140 S{bed_temperature_initial_layer_single}{endif}" % limit)
+        presets = json.loads((ROOT / "source/presets.json").read_text(encoding="utf-8"))
+        start = presets["fragments"][0]["values"]["start_gcode"]
+        self.assertIn(ps_set, start)
+        self.assertIn(ps_wait, start)
+        # No unconditional bed command is left beside the rule.
+        self.assertNotIn("M140 S[first_layer_bed_temperature]", start)
+        self.assertNotIn("M190 S[first_layer_bed_temperature]", start)
+        self.assertIn(orca_set, start_gcode.ORCA_START_PREAMBLE)
+        self.assertIn(start_gcode.ORCA_BED_WAIT, start_gcode.ORCA_START_PREAMBLE)
+        self.assertNotIn("M190 S[bed_temperature_initial_layer_single]",
+                         start_gcode.ORCA_START_PREAMBLE)
+        artefacts = {
+            "ps": ROOT / "bundles/SVZero_PrusaSlicer.ini",
+            "ss": ROOT / "bundles/SVZero_SuperSlicer.ini",
+            "ps-vendor": ROOT / "bundles/ps-vendor/SVZero.ini",
+            "ps3": ROOT / "bundles/ps3/SVZero/preset-printer-svzero.yaml",
+        }
+        for name, path in artefacts.items():
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(artefact=name):
+                self.assertIn(ps_set, text)
+                self.assertIn(ps_wait, text)
+                self.assertNotIn("M190 S[first_layer_bed_temperature]", text)
+        machines = sorted((ROOT / "bundles/orca-vendor/SVZero/machine").glob("SV Zero*.json"))
+        self.assertTrue(machines)
+        for path in machines:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            text = doc.get("machine_start_gcode", "")
+            if isinstance(text, list):
+                text = text[0]
+            if not text:
+                continue
+            with self.subTest(artefact=path.name):
+                self.assertIn(orca_set, text)
+                self.assertIn(start_gcode.ORCA_BED_WAIT, text)
+
+    def test_pha_ships_an_unheated_bed_orca_will_accept(self):
+        # A plate temperature of 0 makes Orca call the filament unsupported on
+        # that plate, so PHA's unheated bed is a nonzero value under the
+        # threshold, on all four plates and both layers.
+        import start_gcode
+        doc = json.loads((ROOT / "bundles/orca-vendor/SVZero/filament/SV Zero PHA.json")
+                         .read_text(encoding="utf-8"))
+        for plate in ("cool", "eng", "hot", "textured"):
+            for suffix in ("", "_initial_layer"):
+                key = "%s_plate_temp%s" % (plate, suffix)
+                with self.subTest(key=key):
+                    value = float(doc[key][0])
+                    self.assertGreater(value, 0)
+                    self.assertLess(value, start_gcode.UNHEATED_BED_BELOW)
+        self.assertEqual(doc["chamber_minimal_temperature"], ["0"])
+        self.assertEqual(doc["additional_cooling_fan_speed"], ["100"])
+        self.assertEqual(doc["close_fan_the_first_x_layers"], ["0"])
 
 
 if __name__ == "__main__":
