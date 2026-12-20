@@ -136,7 +136,13 @@ variants:
 
       ;  preamble has always had it this way round.
 
-      M140 S[first_layer_bed_temperature]
+      ;  A first-layer bed under 20 C means unheated: M140 S0, and no M190.
+
+      ;  Orca needs it (0 there means the plate is unsupported) and the rule is
+
+      ;  the same in every slicer; see UNHEATED_BED_BELOW in tools/start_gcode.py.
+
+      {if first_layer_bed_temperature[0] < 20}M140 S0{else}M140 S{first_layer_bed_temperature[0]}{endif}
 
       ;>>>CHAMBER emitted per slicer -- do not hand-edit
 
@@ -214,7 +220,7 @@ variants:
 
       ;  Stock START_PRINT does not guarantee a settled plate before calibration.
 
-      M190 S[first_layer_bed_temperature]
+      {if first_layer_bed_temperature[0] >= 20}M190 S{first_layer_bed_temperature[0]}{endif}
 
       START_PRINT
 
@@ -409,7 +415,13 @@ variants:
 
       ;  preamble has always had it this way round.
 
-      M140 S[first_layer_bed_temperature]
+      ;  A first-layer bed under 20 C means unheated: M140 S0, and no M190.
+
+      ;  Orca needs it (0 there means the plate is unsupported) and the rule is
+
+      ;  the same in every slicer; see UNHEATED_BED_BELOW in tools/start_gcode.py.
+
+      {if first_layer_bed_temperature[0] < 20}M140 S0{else}M140 S{first_layer_bed_temperature[0]}{endif}
 
       ;>>>CHAMBER emitted per slicer -- do not hand-edit
 
@@ -487,7 +499,7 @@ variants:
 
       ;  Stock START_PRINT does not guarantee a settled plate before calibration.
 
-      M190 S[first_layer_bed_temperature]
+      {if first_layer_bed_temperature[0] >= 20}M190 S{first_layer_bed_temperature[0]}{endif}
 
       START_PRINT
 
