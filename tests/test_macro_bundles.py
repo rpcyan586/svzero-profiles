@@ -48,7 +48,8 @@ class MacroBundles(unittest.TestCase):
             text = (ROOT / "bundles/klipper" / name).read_text()
             body = text.split("[gcode_macro CLEAN_NOZZLE]", 1)[1].split("\n[", 1)[0]
             lines = [l.strip() for l in body.splitlines() if l.strip() and not l.strip().startswith("#")]
-            i = lines.index("{b.probe}")
+            # One touch at 3 mm/s on 1.3.7 since 2026-12-06; nothing on 1.4.x.
+            i = lines.index("{b.probe} {b.probe_final_args}")
             self.assertEqual(lines[i - 2:i], ["G4 P300", "M400"], name)
             self.assertTrue(lines[i - 3].startswith("G1 X{b.tap_x + b.tap_clean_dx} Y{b.tap_y}"), name)
 
