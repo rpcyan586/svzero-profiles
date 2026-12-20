@@ -18,7 +18,7 @@ repeated in their downloads. Orca's separate JSON files are required by its
 vendor format and must stay together. Its bed assets also sit under
 `vendor/SVZero/`, the only place Orca reads a vendor's bed preview from.
 
-Every ZIP has an `optional-macros/` directory containing exactly three configs:
+Every ZIP has a `macro-pack/` directory containing exactly three configs:
 choose **one** native firmware file (`svzero-1.3.7.cfg` or `svzero-1.4.x.cfg`),
 plus `svzero-python.cfg` only if enabling adaptive preheat and Spoolman. The three
 Python modules needed for those enhancements are beside them. The ZIP's
