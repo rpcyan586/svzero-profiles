@@ -952,6 +952,8 @@ class ChamberPreheatPolicyTest(unittest.TestCase):
         gate = ctl.proxy_gate
         self.assertTrue(gate.by_settling or gate.by_asymptote is not None)
         self.assertFalse(gate.forced)
+        self.assertIn(ctl.get_status(reactor.now)["qualified_by"],
+                      ("settled", "asymptote"))
         # A completed soak keeps bed_carry: the plate settles one degree
         # above the printing target, not on it.
         self.assertAlmostEqual(bed.target, 65.0 + ctl.bed_carry, places=3)
@@ -966,6 +968,8 @@ class ChamberPreheatPolicyTest(unittest.TestCase):
         self.assertEqual(reactor.now, 0.0)
         self.assertEqual(state.state["preheat_phase"], 4.0)
         self.assertEqual(fan.commands, [(0.0, 1.0), (0.0, 0.0)])
+        # No qualification ran, so there is no path to report.
+        self.assertIsNone(ctl.get_status(0.0)["qualified_by"])
 
         # An exact slicer minimum must still qualify: a cooling nozzle reads
         # high, so being above the threshold on arrival proves nothing.
@@ -977,6 +981,8 @@ class ChamberPreheatPolicyTest(unittest.TestCase):
         ))
         self.assertGreater(reactor2.now, 60.0)
         self.assertEqual(state2.state["proxy_validity"], MODULE.ProxyGate.VALID)
+        # A flat nozzle never cooled, so only the dwell can qualify it.
+        self.assertEqual(ctl2.get_status(reactor2.now)["qualified_by"], "dwell")
 
     def test_qualification_gives_up_rather_than_hanging_the_print(self):
         ctl, reactor, bed, state, unused_fan = controller(
@@ -987,6 +993,7 @@ class ChamberPreheatPolicyTest(unittest.TestCase):
             MINIMUM=33.0, BED_TARGET=65.0, BOOST=0, STIR=1.0,
         ))
         self.assertTrue(ctl.proxy_gate.forced)
+        self.assertEqual(ctl.get_status(reactor.now)["qualified_by"], "forced")
         self.assertGreaterEqual(reactor.now, 300.0)
         # A completed soak keeps bed_carry: the plate settles one degree
         # above the printing target, not on it.
@@ -1050,6 +1057,9 @@ class ChamberPreheatPolicyTest(unittest.TestCase):
         finally:
             MODULE.moonraker.MoonrakerClient = original
         self.assertEqual(state.state["proxy_validity"], MODULE.ProxyGate.VALID)
+        status = ctl.get_status(reactor.now)
+        self.assertGreater(status["history_used"], 240.0)
+        self.assertIn(status["qualified_by"], ("dwell", "settled"))
         # Qualified from the scrollback, before the live loop ran at all. The
         # command still waits for the nozzle to actually reach the minimum.
         self.assertTrue(
@@ -1099,18 +1109,53 @@ class ChamberPreheatPolicyTest(unittest.TestCase):
         # 60 C nozzle heading for 40 C air with a 33 C minimum: the chamber is
         # already hot enough, so the wait should end well before the nozzle
         # finishes settling.
+        # Off by default since 2026-12-04; set a margin to study it.
         ctl, reactor, bed, state, unused_fan = controller(
-            self._decay(60.0, 40.0, 200.0)
+            self._decay(60.0, 40.0, 200.0), config_values={"asymptote_margin": 2.0}
         )
         gcmd = FakeGcmd(MINIMUM=33.0, BED_TARGET=65.0, BOOST=0)
         ctl.cmd_CHAMBER_PREHEAT_WAIT(gcmd)
         self.assertIsNotNone(ctl.proxy_gate.by_asymptote)
         self.assertGreaterEqual(ctl.proxy_gate.by_asymptote, 35.0)
+        self.assertEqual(ctl.get_status(reactor.now)["qualified_by"], "asymptote")
         # Settling alone would have taken many minutes at tau=200 s.
         self.assertLess(reactor.now, 240.0)
         self.assertTrue(
             any("read as the chamber now" in m for m in gcmd.responses), gcmd.responses
         )
+
+    def test_the_chamber_reported_after_the_asymptote_is_the_destination(self):
+        # Zero2, 2026-12-03: a cut of this wait qualified on a 40.1 C
+        # destination and ended "chamber 47.8C by the nozzle". Until the
+        # nozzle gets down there, the destination is the chamber.
+        curve = self._decay(60.0, 40.0, 200.0)
+        ctl, reactor, bed, state, unused_fan = controller(
+            curve, config_values={"asymptote_margin": 2.0})
+        gcmd = FakeGcmd(MINIMUM=33.0, BED_TARGET=65.0, BOOST=0)
+        ctl.cmd_CHAMBER_PREHEAT_WAIT(gcmd)
+        estimate = ctl.proxy_gate.by_asymptote
+        self.assertGreater(curve(reactor.now), estimate + 1.0)
+        settled = [m for m in gcmd.responses if " nozzle at " in m or "nozzle settled" in m]
+        self.assertEqual(len(settled), 1, gcmd.responses)
+        self.assertIn("heading for %.1fC" % estimate, settled[0])
+        self.assertNotIn("nozzle settled", settled[0])
+        self.assertTrue(gcmd.responses[-1].startswith(
+            "%s done. Chamber %.1fC," % (MODULE.TAG, estimate)), gcmd.responses[-1])
+        self.assertEqual(MODULE.chamber_reading(ctl.proxy_gate, estimate - 0.5),
+                         estimate - 0.5)    # once below it, the nozzle again
+
+    def test_by_default_a_warm_nozzle_settles_before_it_counts(self):
+        # The same 60 C nozzle heading for 40 C air: with the asymptote off,
+        # as shipped since 2026-12-04, it qualifies only once it has settled,
+        # never on where it is heading.
+        ctl, reactor, bed, state, unused_fan = controller(self._decay(60.0, 40.0, 200.0))
+        self.assertEqual(ctl.asymptote_margin, 0.0)
+        gcmd = FakeGcmd(MINIMUM=33.0, BED_TARGET=65.0, BOOST=0)
+        ctl.cmd_CHAMBER_PREHEAT_WAIT(gcmd)
+        self.assertIsNone(ctl.proxy_gate.by_asymptote)
+        self.assertNotEqual(ctl.get_status(reactor.now)["qualified_by"], "asymptote")
+        self.assertGreater(reactor.now, 240.0)
+        self.assertFalse(any("read as the chamber now" in m for m in gcmd.responses))
 
     def test_a_nozzle_heading_below_the_minimum_is_not_qualified_early(self):
         # Same descent, but the air it is heading for is too cold. The
@@ -1631,6 +1676,78 @@ class LearnedBedFallTest(unittest.TestCase):
     def test_nothing_is_learned_without_save_variables(self):
         ctl, reactor, bed, gcode, gcmd = self._wait(None, 12.0)
         self.assertIsNone(self._saved(gcode, "ch_bed_fall_rate"))
+        self.assertIsNone(self._saved(gcode, "ch_release_climb"))
+
+
+class LearnedReleaseClimbTest(LearnedBedFallTest):
+    """The chamber's climb while a released plate falls, learned per printer
+    since 2026-12-04: once let go the chamber climbs at its unboosted rate,
+    so the release is decided on that, not on the held pace
+    (notes/data/chamber-preheat/release-replay-20261204)."""
+
+    FALL = {"ch_bed_fall_rate": 12.0, "ch_bed_fall_waits": 2}
+
+    def _slope_at(self, seconds):
+        return 25.0 / 600.0 * math.exp(-seconds / 600.0) * 60.0
+
+    def test_the_climb_since_the_release_is_timed_and_saved(self):
+        # The held-pace ETA releases this first wait early; the nozzle's
+        # climb from there to the landing is what the next wait uses.
+        ctl, reactor, bed, gcode, gcmd = self._wait(dict(self.PROFILE), 12.0)
+        climb = self._saved(gcode, "ch_release_climb")
+        self.assertIsNotNone(climb, gcode.scripts)
+        released = self._released_at(bed)
+        landed = gcode.state["bed_ready_eventtime"]
+        expected = ((self._approach(landed) - self._approach(released))
+                    / ((landed - released) / 60.0))
+        self.assertAlmostEqual(climb, expected, delta=0.05)
+        self.assertEqual(self._saved(gcode, "ch_release_climb_waits"), 1)
+        # Learning lines go to the console, as the fall rate's do.
+        self.assertTrue(any("since the bed was let go" in m
+                            for m in getattr(gcode, "responses", [])), gcode.scripts)
+
+    def test_a_learned_climb_decides_the_release(self):
+        # Degrees short at the climb, not the held-pace ETA, against the fall
+        # to the carry plus the bed lead: from a 124 C peak, 23.5 C at
+        # 12 C/min is 1.96 min, plus 1 min.
+        climb = 0.4
+        saved = dict(self.PROFILE, ch_release_climb=climb, ch_release_climb_waits=3, **self.FALL)
+        ctl, reactor, bed, gcode, gcmd = self._wait(saved, 12.0)
+        released = self._released_at(bed)
+        peak = max(t for unused, t in bed.commands)
+        short = 40.0 - (self._approach(released) - 1.0)
+        self.assertAlmostEqual(short, climb * ((peak - 100.5) / 12.0 + 1.0), delta=0.05)
+        self.assertTrue(any("climbs 0.40 C/min once let go (3 waits)" in m
+                            for m in gcmd.responses), gcmd.responses)
+
+    def test_a_slower_learned_climb_releases_later(self):
+        fast = self._released_at(self._wait(
+            dict(self.PROFILE, ch_release_climb=0.8, ch_release_climb_waits=3, **self.FALL), 12.0)[2])
+        slow = self._released_at(self._wait(
+            dict(self.PROFILE, ch_release_climb=0.3, ch_release_climb_waits=3, **self.FALL), 12.0)[2])
+        self.assertGreater(slow, fast)
+
+    def test_a_stalled_climb_keeps_the_ceiling_to_the_end(self):
+        saved = dict(self.PROFILE, ch_release_climb=0.0, ch_release_climb_waits=3, **self.FALL)
+        ctl, reactor, bed, gcode, gcmd = self._wait(saved, 12.0)
+        self.assertGreaterEqual(self._released_at(bed), gcode.state["chamber_ready_eventtime"])
+
+    def test_after_a_release_the_wipe_lead_hands_over_on_the_climb(self):
+        # With the ETA at the held pace after the release, the wipe started
+        # with the chamber further short than the lead allows for. At a
+        # learned 0.3 C/min a 60 s lead hands over 0.3 C short.
+        extra = {"wipe_lead_seconds": 60.0, "bed_wait": False}
+        held = self._wait(dict(self.PROFILE, **self.FALL), 12.0, extra=extra)[3]
+        saved = dict(self.PROFILE, ch_release_climb=0.3, ch_release_climb_waits=3, **self.FALL)
+        climbed = self._wait(saved, 12.0, extra=extra)[3]
+        self.assertAlmostEqual(climbed.state["wipe_lead_noz"], 40.0 - 0.3, delta=0.05)
+        self.assertGreater(climbed.state["wipe_lead_noz"], held.state["wipe_lead_noz"])
+
+    def test_the_climb_is_not_learned_when_learning_is_off(self):
+        saved = dict(self.PROFILE, ch_release_climb=0.4, ch_release_climb_waits=3, **self.FALL)
+        ctl, reactor, bed, gcode, gcmd = self._wait(saved, 12.0, extra={"bed_fall_learn": False})
+        self.assertIsNone(self._saved(gcode, "ch_release_climb"))
+        self.assertFalse(any("once let go" in m for m in gcmd.responses))
 
 
 class OrbitHookTest(unittest.TestCase):
