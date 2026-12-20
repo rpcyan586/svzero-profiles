@@ -42,6 +42,20 @@ as it was. Tested on 3.0.0-alpha15 with the Git bundle.
   on from there. The nozzle was clogged during these runs, so print quality
   across a pause is not yet checked.
 
+### Changed: unloading filament clears the active Spoolman spool
+
+- **`UNLOAD_FILAMENT` now clears Moonraker's active spool** once the
+  filament is out, so the next spool's use isn't booked to the last one.
+  With `spool_guard` installed, the next print is refused until a spool is
+  set, and the console says so.
+- **Not during a paused spool swap.** That unload keeps the spool, so the
+  rest of the job is still tracked.
+- **Without Spoolman nothing changes.** Klipper writes "Remote method not
+  registered" to `klippy.log` and the unload carries on.
+- The call sits in a separate macro, `_SVZERO_CLEAR_ACTIVE_SPOOL`, so the
+  spool clears after the filament has moved rather than when the macro
+  starts. Idea from DIEHARDave's FLSUN macros.
+
 ## 2.2.0
 
 ### Fixed: on 1.4.6 and later, every print re-homed X and Y before the mesh

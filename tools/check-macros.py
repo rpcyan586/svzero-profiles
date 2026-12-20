@@ -509,6 +509,24 @@ def check(path):
                 ("printing", Mock(), "", {}, {}, shaper(homed="xyz", state="printing")),
                 ("bad-axis", Mock(AXIS="z"), "AXIS=z", {}, {}, shaper(homed="xyz")),
             ]
+        elif s == "gcode_macro UNLOAD_FILAMENT":
+            # The active spool is cleared after an unload, except mid-print: a
+            # paused spool swap unloads too, and printing refuses outright.
+            def job(state):
+                return {"print_stats": Mock(state=state, filename="job.gcode")}
+            scenarios = [
+                ("idle", Mock(), "", {}, {}, job("standby")),
+                ("after-print", Mock(), "", {}, {}, job("complete")),
+                ("paused", Mock(), "", {}, {}, job("paused")),
+                ("printing", Mock(), "", {}, {}, job("printing")),
+            ]
+        elif s == "gcode_macro _SVZERO_CLEAR_ACTIVE_SPOOL":
+            # spool_guard=None removes the object: Spoolman may still be in
+            # Moonraker, so the call is made, but nothing is announced.
+            scenarios = [
+                ("guarded", Mock(), "", {}, {}, {"spool_guard": Mock(enabled=True)}),
+                ("unguarded", Mock(), "", {}, {}, {"spool_guard": None}),
+            ]
         elif s == "gcode_macro SVZERO_REQUIRE":
             # mode=None leaves the attribute off entirely: a pack section from
             # before modes existed, which must read as standard.
@@ -1889,9 +1907,17 @@ def check(path):
             # Renormalization: scaled down, and never silent about it.
             ("gcode_macro SET_LED", "chain-over"): "renormalized",
             ("gcode_macro SET_LED", "index-over"): "renormalized",
+            ("gcode_macro UNLOAD_FILAMENT", "idle"): ["G1 E-50 F300", "_SVZERO_CLEAR_ACTIVE_SPOOL"],
+            ("gcode_macro UNLOAD_FILAMENT", "after-print"): "_SVZERO_CLEAR_ACTIVE_SPOOL",
+            ("gcode_macro UNLOAD_FILAMENT", "paused"): "G1 E-50 F300",
+            ("gcode_macro _SVZERO_CLEAR_ACTIVE_SPOOL", "guarded"): "Active spool cleared",
         }
         # The inactive tick must produce nothing at all.
         forbid = {("gcode_macro SET_LED", "other-led"): "INDEX=20",
+                  # A paused swap keeps the spool; printing refuses the unload.
+                  ("gcode_macro UNLOAD_FILAMENT", "paused"): "_SVZERO_CLEAR_ACTIVE_SPOOL",
+                  ("gcode_macro UNLOAD_FILAMENT", "printing"): "_SVZERO_CLEAR_ACTIVE_SPOOL",
+                  ("gcode_macro _SVZERO_CLEAR_ACTIVE_SPOOL", "unguarded"): "RESPOND",
                   # A refused or impossible request changes nothing.
                   ("gcode_macro SVZERO_XY_CURRENT", "raise"): "SET_TMC_CURRENT",
                   ("gcode_macro SVZERO_XY_CURRENT", "none"): "SET_TMC_CURRENT",
@@ -2104,7 +2130,11 @@ def check(path):
                   ("gcode_macro SVZERO_REQUIRE", "mode-match-switch"): None,
                   ("gcode_macro SVZERO_MODE", "ask"): "svzero_mode_switch filename= mode=precision",
                   ("gcode_macro SVZERO_MODE", "off"): None,
-                  ("gcode_macro SVZERO_MODE", "already"): None}
+                  ("gcode_macro SVZERO_MODE", "already"): None,
+                  ("gcode_macro _SVZERO_CLEAR_ACTIVE_SPOOL", "guarded"):
+                      "spoolman_set_active_spool spool_id=None",
+                  ("gcode_macro _SVZERO_CLEAR_ACTIVE_SPOOL", "unguarded"):
+                      "spoolman_set_active_spool spool_id=None"}
 
         # Everything defined above without a printer patch gets an empty one.
         if s == "gcode_macro SVZERO_SHAPER_CALIBRATE":
