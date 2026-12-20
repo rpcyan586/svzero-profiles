@@ -2,102 +2,6 @@
 
 ## Unreleased
 
-### Fixed: PrusaSlicer 3 can open a project saved with the PrusaSlicer 2 presets
-
-PrusaSlicer 3 converts a 2.x project's settings and keeps its start G-code
-as it was. Tested on 3.0.0-alpha15 with the Git bundle.
-
-- **Such a project failed to export.** The PrusaSlicer 2 start G-code wrote
-  the purge clearance with the first-layer width in a form only 2.x reads.
-  PrusaSlicer 3 reported "Placeholder parser substitution failed" and wrote
-  no file. The clearance now takes the width as 105% of the nozzle, the
-  value every preset uses, which both versions read. PrusaSlicer 2.9.8 gives
-  the same clearance as before, and a hand-edited first-layer width no
-  longer moves it.
-- **A Precision project opened as the standard SV Zero.** Both printer
-  families had the same printer model, and PrusaSlicer 3 matches a 2.x
-  project by that name alone. The Precision printers are now "SV Zero
-  Precision" in PrusaSlicer and SuperSlicer. Projects saved before this
-  update still open as the standard printer.
-- **Not fixed here:** PrusaSlicer 3.0.0-alpha15 drops nine retraction and
-  layer-height settings from any single-extruder 2.x project. That is
-  PrusaSlicer's converter.
-
-### Fixed: a pause or filament change added in the slicer did nothing
-
-- **A pause added at a layer never paused.** The profiles left the pause
-  G-code unset, so PrusaSlicer sent its default `M601`, which no Zero firmware
-  defines, and SuperSlicer and OrcaSlicer sent nothing. They now send `PAUSE`,
-  Sovol's stock macro, the same on 1.3.7 and 1.4.7.
-- **A filament change at a layer sent a bare `T1` from OrcaSlicer**, which the
-  Zero answers with "Unknown command", and nothing from SuperSlicer. They now
-  send `M600`, which on stock firmware parks and unloads 80 mm of filament.
-  Feed the new filament to the nozzle, then resume; resuming reloads 40 mm.
-  PrusaSlicer already sent `M600`.
-- **OrcaSlicer also sets `manual_filament_change`**, so a two-filament job
-  doesn't run `M600` before its first layer.
-- **Checked on a 1.3.7 Zero** with OrcaSlicer jobs. `PAUSE` parked the head
-  and held the nozzle at temperature, and `RESUME` carried the job on. `M600`
-  parked it for a filament change, and `RESUME STATE=filament_change` carried
-  on from there. The nozzle was clogged during these runs, so print quality
-  across a pause is not yet checked.
-
-### Changed: unloading filament clears the active Spoolman spool
-
-- **`UNLOAD_FILAMENT` now clears Moonraker's active spool** once the
-  filament is out, so the next spool's use isn't booked to the last one.
-  With `spool_guard` installed, the next print is refused until a spool is
-  set, and the console says so.
-- **Not during a paused spool swap.** That unload keeps the spool, so the
-  rest of the job is still tracked.
-- **Without Spoolman nothing changes.** Klipper writes "Remote method not
-  registered" to `klippy.log` and the unload carries on.
-- The call sits in a separate macro, `_SVZERO_CLEAR_ACTIVE_SPOOL`, so the
-  spool clears after the filament has moved rather than when the macro
-  starts. Idea from DIEHARDave's FLSUN macros.
-
-### Fixed: a print sliced without the pack's profiles never got its retract back
-
-- **The pack pulls the filament back 4 mm at the end of a print and 3 mm more
-  at the brush, and only `PURGE_LINE` pushed it down again.** A job sliced
-  with OrcaSlicer's or Sovol's own Zero profile never calls `PURGE_LINE`, so it
-  started with the filament about 7 mm up the hotend. Nothing returned it
-  for those jobs since the prime moved into `PURGE_LINE` in September,
-  although `END_PRINT`'s notes still said `CLEAN_NOZZLE` did.
-- **`START_PRINT` now marks a job that no pack profile identified, and that
-  job's first `M109` at print temperature returns the debt in place**, once,
-  before the slicer's own purge. Pack-sliced jobs are unchanged. The pack
-  redefines Sovol's `M109` the way it already redefines `CANCEL_PRINT`: the
-  same heat-and-wait, plus that one call.
-- **Checked:** the macro scenarios render each branch, and Zero2's own
-  Klipper loads the 1.3.7 bundle and runs `M109` and the return macro. Not
-  yet run in a print.
-
-### Changed: camera_auto sets the stream to 672×456
-
-- **The stock camera now streams at 672×456,** a size the camera makes itself:
-  it scales the full sensor height down by 1.58 and crops the sides. That keeps
-  the whole plate, with both build-area corners near the sides in frame at
-  every bed height, and drops most of the room seen through the door. Its right
-  edge runs along the front-right leadscrew. Stock asks crowsnest for 720×540,
-  which the camera does not offer, and lands on 800×480.
-- **It costs nothing extra.** Crowsnest passes the camera's MJPEG through:
-  ustreamer used 2.1% of a core with one viewer at 672×456, 2.2% at 800×480 and
-  2.9% at native 1280×720. Frames are 34–44 KB against 39–46 KB for 800×480.
-  Native is barely sharper and is 2.3 to 5 times the bytes. Obico's detector
-  stretches every frame to 416×416, so the size changes only what is in frame.
-- **camera_auto writes it** into `crowsnest.conf`'s `resolution` at the next
-  start or print's end where it differs. Crowsnest uses it from its next start,
-  so no print's stream is cut. `resolution:` in `camera_auto.cfg` picks
-  `1280x720`, `800x480` or `640x480` instead, or `keep` to leave crowsnest's
-  alone. `640x480` clears the leadscrew area, where Obico is prone to false
-  positives, but loses the build area's rear-right corner until the bed is
-  about 50 mm down. INSTALL.md section 3 has the table and the framing figure.
-- **A reference brightness now records its frame size.** A start that sees a
-  different size meters toward `target_median` afresh rather than chase a
-  brightness taken from another framing.
-- **Measured** on two Zeros' stock cameras, 2026-11-22. Not yet run in a print.
-
 ### Fixed: an unheated bed no longer hangs the start
 
 - **A first-layer bed temperature under 20 °C now means unheated.** The start
@@ -139,6 +43,151 @@ as it was. Tested on 3.0.0-alpha15 with the Git bundle.
   value. No PHA filament maker publishes a figure, and the only PHA number
   found, a molded PHB homopolymer's, is not allPHA's.
 - **PLA/PHA blends are not this preset.** They print as PLA.
+
+### Fixed: a pause or filament change added in the slicer did nothing
+
+- **A pause added at a layer never paused.** The profiles left the pause
+  G-code unset, so PrusaSlicer sent its default `M601`, which no Zero firmware
+  defines, and SuperSlicer and OrcaSlicer sent nothing. They now send `PAUSE`,
+  Sovol's stock macro, the same on 1.3.7 and 1.4.7.
+- **A filament change at a layer sent a bare `T1` from OrcaSlicer**, which the
+  Zero answers with "Unknown command", and nothing from SuperSlicer. They now
+  send `M600`, which on stock firmware parks and unloads 80 mm of filament.
+  Feed the new filament to the nozzle, then resume; resuming reloads 40 mm.
+  PrusaSlicer already sent `M600`.
+- **OrcaSlicer also sets `manual_filament_change`**, so a two-filament job
+  doesn't run `M600` before its first layer.
+- **Checked on a 1.3.7 Zero** with OrcaSlicer jobs. `PAUSE` parked the head
+  and held the nozzle at temperature, and `RESUME` carried the job on. `M600`
+  parked it for a filament change, and `RESUME STATE=filament_change` carried
+  on from there. The nozzle was clogged during these runs, so print quality
+  across a pause is not yet checked.
+
+### Changed: on 1.3.7, the tare-tap refines the Z reference against the eddy
+
+- **Sovol's `Z_OFFSET_CALIBRATION` anchors the eddy's table to where its last
+  tare-tap touch stopped**, so one touch at 3 mm/s set every print's Z, with
+  about 9 µm of scatter over twelve repeats on a 1.3.7 Zero. The pack now
+  calls it with `SAMPLES=1`: the same Z on average, about 7 s instead of 22.
+- **After `G28 Z` and the mesh, `START_PRINT` reads the plate at Sovol's tap
+  point twice:**
+  - the eddy, with its coil over the point (E);
+  - the tare-tap, as one touch thrown away and then three at 0.25 mm/s,
+    averaged (R).
+
+  It moves Z by `(R − E) − C`. The eddy term keeps plate tilt, bow and
+  temperature, which the mesh already follows, from being counted twice.
+- **C is learned over the first three prints**, which are not adjusted, so no
+  tuned offset moves. `SVZERO_ZREF_RESET` relearns it. An adjustment over
+  0.05 mm is skipped with a warning; so is the whole refine if the eddy reads
+  the plate outside −1 to 2 mm there. STARTUP.md has the details.
+- **`CLEAN_NOZZLE`'s final tap is one touch at 3 mm/s**, only to squash ooze.
+  Its result was never used.
+- **1.4.x is unchanged.**
+- **On a 1.3.7 Zero** it learned C = −0.121 mm over three prints on
+  2026-12-13, from readings of −0.084, −0.152 and −0.126 mm. No print has
+  applied an adjustment yet.
+
+### Fixed: a print sliced without the pack's profiles never got its retract back
+
+- **The pack pulls the filament back 4 mm at the end of a print and 3 mm more
+  at the brush, and only `PURGE_LINE` pushed it down again.** A job sliced
+  with OrcaSlicer's or Sovol's own Zero profile never calls `PURGE_LINE`, so it
+  started with the filament about 7 mm up the hotend. Nothing returned it
+  for those jobs since the prime moved into `PURGE_LINE` in September,
+  although `END_PRINT`'s notes still said `CLEAN_NOZZLE` did.
+- **`START_PRINT` now marks a job that no pack profile identified, and that
+  job's first `M109` at print temperature returns the debt in place**, once,
+  before the slicer's own purge. Pack-sliced jobs are unchanged. The pack
+  redefines Sovol's `M109` the way it already redefines `CANCEL_PRINT`: the
+  same heat-and-wait, plus that one call.
+- **Checked:** the macro scenarios render each branch, and Zero2's own
+  Klipper loads the 1.3.7 bundle and runs `M109` and the return macro. Not
+  yet run in a print.
+
+### Changed: unloading filament clears the active Spoolman spool
+
+- **`UNLOAD_FILAMENT` now clears Moonraker's active spool** once the
+  filament is out, so the next spool's use isn't booked to the last one.
+  With `spool_guard` installed, the next print is refused until a spool is
+  set, and the console says so.
+- **Not during a paused spool swap.** That unload keeps the spool, so the
+  rest of the job is still tracked.
+- **Without Spoolman nothing changes.** Klipper writes "Remote method not
+  registered" to `klippy.log` and the unload carries on.
+- The call sits in a separate macro, `_SVZERO_CLEAR_ACTIVE_SPOOL`, so the
+  spool clears after the filament has moved rather than when the macro
+  starts. Idea from DIEHARDave's FLSUN macros.
+
+### Changed: camera_auto sets the stream to 672×456
+
+- **The stock camera now streams at 672×456,** a size the camera makes itself:
+  it scales the full sensor height down by 1.58 and crops the sides. That keeps
+  the whole plate, with both build-area corners near the sides in frame at
+  every bed height, and drops most of the room seen through the door. Its right
+  edge runs along the front-right leadscrew. Stock asks crowsnest for 720×540,
+  which the camera does not offer, and lands on 800×480.
+- **It costs nothing extra.** Crowsnest passes the camera's MJPEG through:
+  ustreamer used 2.1% of a core with one viewer at 672×456, 2.2% at 800×480 and
+  2.9% at native 1280×720. Frames are 34–44 KB against 39–46 KB for 800×480.
+  Native is barely sharper and is 2.3 to 5 times the bytes. Obico's detector
+  stretches every frame to 416×416, so the size changes only what is in frame.
+- **camera_auto writes it** into `crowsnest.conf`'s `resolution` at the next
+  start or print's end where it differs. Crowsnest uses it from its next start,
+  so no print's stream is cut. `resolution:` in `camera_auto.cfg` picks
+  `1280x720`, `800x480` or `640x480` instead, or `keep` to leave crowsnest's
+  alone. `640x480` clears the leadscrew area, where Obico is prone to false
+  positives, but loses the build area's rear-right corner until the bed is
+  about 50 mm down. INSTALL.md section 3 has the table and the framing figure.
+- **A reference brightness now records its frame size.** A start that sees a
+  different size meters toward `target_median` afresh rather than chase a
+  brightness taken from another framing.
+- **Measured** on two Zeros' stock cameras, 2026-11-22. Not yet run in a print.
+
+### Changed: the chamber preheat helper's cooling asymptote is off by default
+
+These changes are to the optional `chamber_preheat` Python helper only.
+
+- **`asymptote_margin` is now 0.** On a Zero with the stir on, three
+  projections accepted after a nozzle heat pulse read 37.4–39.5 °C with the
+  rear sensor at 34.2–34.5, and ended the waits below the minimum. Along 13
+  real cooldowns its estimates read high by up to 11.6 °C, with nothing
+  observable to tell a good fit from a bad one. A warm nozzle now settles
+  before it counts. Set a margin to study it.
+- **The plate is let go on the chamber's measured climb.** Once the plate is
+  back on its target the chamber climbs at its unboosted rate, about half the
+  held one near the minimum. Each release now records that climb
+  (`ch_release_climb`), and the next early release and the wipe lead's
+  handover are planned on it. Planned on the held pace, every early release
+  from 2026-10-14 to 12-04 took 1.1 to 1.6 times its ETA to reach the
+  handover. Until a climb is learned, the held-pace ETA decides, as before.
+- **The console and status say how the nozzle qualified.** The status adds
+  `qualified_by` and `history_used`. After the asymptote, the settled line
+  reads "nozzle at X, heading for Y" rather than reporting the nozzle as the
+  chamber.
+- **On Zero2 since 2026-12-04, but no chamber wait has run there since**, so
+  the learned climb has not yet planned a release.
+
+### Fixed: PrusaSlicer 3 can open a project saved with the PrusaSlicer 2 presets
+
+PrusaSlicer 3 converts a 2.x project's settings and keeps its start G-code
+as it was. Tested on 3.0.0-alpha15 with the Git bundle.
+
+- **Such a project failed to export.** The PrusaSlicer 2 start G-code wrote
+  the purge clearance with the first-layer width in a form only 2.x reads.
+  PrusaSlicer 3 reported "Placeholder parser substitution failed" and wrote
+  no file. The clearance now takes the width as 105% of the nozzle, the
+  value every preset uses, which both versions read. PrusaSlicer 2.9.8 gives
+  the same clearance as before, and a hand-edited first-layer width no
+  longer moves it.
+- **A Precision project opened as the standard SV Zero.** Both printer
+  families had the same printer model, and PrusaSlicer 3 matches a 2.x
+  project by that name alone. The Precision printers are now "SV Zero
+  Precision" in PrusaSlicer and SuperSlicer. Projects saved before this
+  update still open as the standard printer.
+- **Not fixed here:** PrusaSlicer 3.0.0-alpha15 drops nine retraction and
+  layer-height settings from any single-extruder 2.x project. That is
+  PrusaSlicer's converter.
 
 ## 2.2.0
 
