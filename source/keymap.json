@@ -434,7 +434,8 @@
       "compatible_prints_condition": "compatible_prints_condition",
       "chamber_minimal_temperature": "chamber_minimal_temperature",
       "activate_chamber_temp_control": "activate_chamber_temp_control",
-      "start_filament_gcode": "filament_start_gcode"
+      "start_filament_gcode": "filament_start_gcode",
+      "disable_fan_first_layers": "close_fan_the_first_x_layers"
     },
     "_fan_out": {
       "_why": "Orca has no single bed temperature. It carries one per plate type, and the preset also names which plate it assumes via bed_type. Our presets have a single value, so it is written to all four -- whichever plate the user selects then gets the intended temperature.",
@@ -465,7 +466,7 @@
       "activate_air_filtration": "0"
     },
     "_by_type": {
-      "_why": "Orca-only values that differ by material, keyed by filament_type, 2026-11-08. overhang_fan_threshold is the share of a line's width that must hang unsupported before Orca forces overhang_fan_speed; it has no PrusaSlicer or SuperSlicer counterpart, and until now it came silently from Sovol's fdm_filament_* bases. These are those bases' values, now the pack's own. fan_always_on resolved from _ambiguous the same day: Orca labels reduce_fan_stop_start_freq 'Keep fan always on' and runs fan_min_speed instead of 0 with it (CoolingBuffer.cpp:770), which is PrusaSlicer's fan_always_on.",
+      "_why": "Orca-only values that differ by material, keyed by filament_type, 2026-11-08. overhang_fan_threshold is the share of a line's width that must hang unsupported before Orca forces overhang_fan_speed; it has no PrusaSlicer or SuperSlicer counterpart, and until now it came silently from Sovol's fdm_filament_* bases. These are those bases' values, now the pack's own. fan_always_on resolved from _ambiguous the same day: Orca labels reduce_fan_stop_start_freq 'Keep fan always on' and runs fan_min_speed instead of 0 with it (CoolingBuffer.cpp:770), which is PrusaSlicer's fan_always_on. additional_cooling_fan_speed, 2026-12-20: Orca's auxiliary part-cooling fan, M106 P2, which is the Zero's rear curtain fan (fan2 on PE11). Set only where a material asks for it; every other preset keeps the root's 0. PHA runs it at 100% for colorFabb's '100% cooling'.",
       "overhang_fan_threshold": {
         "ABS": "25%",
         "PC": "25%",
@@ -473,7 +474,11 @@
         "PCTG": "95%",
         "PLA": "50%",
         "PLA Silk": "50%",
-        "TPU": "50%"
+        "TPU": "50%",
+        "PHA": "50%"
+      },
+      "additional_cooling_fan_speed": {
+        "PHA": "100"
       }
     },
     "_unmapped": {
@@ -481,11 +486,12 @@
       "compatible_printers": "Handled structurally, not by name: Orca wants a JSON list of machine preset names, which the emitter builds."
     },
     "_roots": {
-      "_why": "Orca filament presets inherit a per-material root, and each root itself inherits fdm_filament_common. The whole closure must be shipped AND listed in the vendor index -- an unlisted root is an absent root, which fails the entire vendor. Note PETG inherits fdm_filament_pet, not _petg. PCTG inherits it too (2026-10-18). Sovol's tree has an uninstantiated fdm_filament_pctg, but of the keys our preset leaves to its root it differs from PET's only in two hints, the recommended nozzle range (220-260 against 235-240, which PETG's 255/265 already sit outside) and vitrification (70 against 80); its start G-code drives the exhaust at a fixed duty, which this pack forbids and our preset overrides. Not worth a second pinned upstream file. Without an entry PCTG fell to fdm_filament_common.",
+      "_why": "Orca filament presets inherit a per-material root, and each root itself inherits fdm_filament_common. The whole closure must be shipped AND listed in the vendor index -- an unlisted root is an absent root, which fails the entire vendor. Note PETG inherits fdm_filament_pet, not _petg. PCTG inherits it too (2026-10-18). Sovol's tree has an uninstantiated fdm_filament_pctg, but of the keys our preset leaves to its root it differs from PET's only in two hints, the recommended nozzle range (220-260 against 235-240, which PETG's 255/265 already sit outside) and vitrification (70 against 80); its start G-code drives the exhaust at a fixed duty, which this pack forbids and our preset overrides. Not worth a second pinned upstream file. Without an entry PCTG fell to fdm_filament_common. PHA inherits fdm_filament_pla (2026-12-20): a soft polyester printed at PLA's temperatures, and Sovol ships no PHA root.",
       "PLA": "fdm_filament_pla",
       "PLA Silk": "fdm_filament_pla",
       "PETG": "fdm_filament_pet",
       "PCTG": "fdm_filament_pet",
+      "PHA": "fdm_filament_pla",
       "ABS": "fdm_filament_abs",
       "TPU": "fdm_filament_tpu",
       "PC": "fdm_filament_pc",

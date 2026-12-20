@@ -98,6 +98,48 @@ as it was. Tested on 3.0.0-alpha15 with the Git bundle.
   brightness taken from another framing.
 - **Measured** on two Zeros' stock cameras, 2026-11-22. Not yet run in a print.
 
+### Fixed: an unheated bed no longer hangs the start
+
+- **A first-layer bed temperature under 20 °C now means unheated.** The start
+  G-code sends `M140 S0` and no `M190`, in OrcaSlicer, PrusaSlicer 2 and 3, and
+  SuperSlicer. At 20 °C and above nothing changes.
+- **Why 20 and not 0:** Orca cannot say "unheated". A plate temperature of 0
+  there means the filament does not support that plate, so a cold-bed material
+  has to ask for something like 1 °C. Passed through, `M190 S1` never finished:
+  - the Zero's bed is PID-controlled, and Klipper waits for it to settle
+    within 1 °C of target, which a plate in a warm room never does;
+  - Sovol's own `M190` macro waits at S ± 2 for any S but 0;
+  - Sovol's `Z_OFFSET_CALIBRATION` waits on its `BED_TEMP` too.
+- **With the target at 0**, `START_PRINT` and the Z calibration skip their bed
+  waits as well. A user printing colorFabb allPHA had to edit their printer
+  macro to get a print started.
+- **Checked by slicing** PHA and PLA through all four slicers. PHA gets
+  `M140 S0` and no `M190`; PLA still gets `M140 S65` and `M190 S65`. At layer
+  2 every slicer re-sends the preset's 1 °C as `M140 S1`, which leaves the
+  heater off.
+
+### Added: SV Zero PHA, from colorFabb allPHA
+
+- **colorFabb's numbers:** 195 °C, an unheated bed, 100% fan from the first
+  layer, 4 mm³/s and density 1.24. The nozzle temperature is the
+  manufacturer's real one, so it is not rebased for the PT1000 reading.
+- **Cooling:** Orca also runs the auxiliary part-cooling fan, the rear curtain
+  fan, at 100%. Other presets leave it where they were.
+- **Chamber:** no minimum, so there is no `M191` wait, which would never end
+  with the bed off in a cold room. The ceiling is 20 °C, so the exhaust runs
+  whenever the chamber is above room temperature. PHA warps as it
+  crystallizes, and warmth speeds that.
+- **Borrowed values:** flow ratio and pressure advance come from SV Zero PLA -
+  Brass. They describe the Zero's extruder and are not measured on PHA.
+- **Nozzle cleaning is 155 °C:** `pha` has its own row in
+  `_BRUSH_CLEAN_TEMPS`. The pack's curve gives 140, under the 150 °C
+  `min_extrude_temp`. Without the row PHA would clean at the 200 °C default,
+  hotter than it prints.
+- **No shrinkage compensation.** It is the one preset without a nominal
+  value. No PHA filament maker publishes a figure, and the only PHA number
+  found, a molded PHB homopolymer's, is not allPHA's.
+- **PLA/PHA blends are not this preset.** They print as PLA.
+
 ## 2.2.0
 
 ### Fixed: on 1.4.6 and later, every print re-homed X and Y before the mesh

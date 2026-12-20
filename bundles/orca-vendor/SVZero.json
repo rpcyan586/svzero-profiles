@@ -289,6 +289,10 @@
       "sub_path": "filament/SV Zero PETG - Steel.json"
     },
     {
+      "name": "SV Zero PHA",
+      "sub_path": "filament/SV Zero PHA.json"
+    },
+    {
       "name": "SV Zero PLA - Brass",
       "sub_path": "filament/SV Zero PLA - Brass.json"
     },

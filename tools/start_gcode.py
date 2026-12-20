@@ -47,11 +47,43 @@ ORCA_PREFLIGHT_BLOCK = "\n".join([
     "_PREFLIGHT",
 ])
 
+# AN UNHEATED BED. Below this first-layer bed temperature the start G-code
+# sends M140 S0 and no M190: the plate is off and nothing waits on it.
+#
+# Orca cannot say "unheated" any other way. A plate temperature of 0 means
+# "this filament does not support this plate" (the tooltip on every
+# *_plate_temp in Orca's PrintConfig.cpp), so a cold-bed material has to ask for
+# something like 1 C. Passed through, 1 C hangs the job: the Zero's bed is PID-
+# controlled, and Klipper's M190 waits until it is within PID_SETTLE_DELTA
+# (1 C) of target, which a plate in a warm room never is. Sovol's own M190
+# macro waits on TEMPERATURE_WAIT at S +/- 2 for any nonzero S, and their
+# Z_OFFSET_CALIBRATION waits on BED_TEMP too, so stock firmware hangs on it
+# the same way. S0 is the one value every one of those skips. Setting the
+# target to 0 here means START_PRINT and the Z calibration read 0 as well.
+#
+# 20 C: nothing on this machine heats a plate to less than room temperature,
+# so no real bed target is lost. colorFabb's allPHA, the reason this exists,
+# asks for a cold bed. PrusaSlicer
+# and SuperSlicer carry the same rule in the printer's start_gcode in
+# source/presets.json; tests/test_profile_generation.py holds them together.
+UNHEATED_BED_BELOW = 20
+
 ORCA_START_HEADER = "\n".join([
     ";---SV Zero startup. See notes/incidents/2026-08-17-zero2-startup-crash.",
     ";  START_PRINT owns homing, nozzle cleaning, Z calibration and bed mesh.",
     ";  DO NOT add G28 here. Sovol's original had three homes per job.",
 ])
+
+# The first-layer bed target, or 0 for an unheated bed. See UNHEATED_BED_BELOW.
+ORCA_BED_SET = "\n".join([
+    ";  A first-layer bed under %d C means unheated: M140 S0, and no M190." % UNHEATED_BED_BELOW,
+    "{if bed_temperature_initial_layer_single < %d}M140 S0"
+    "{else}M140 S{bed_temperature_initial_layer_single}{endif}" % UNHEATED_BED_BELOW,
+])
+ORCA_BED_WAIT = (
+    "{if bed_temperature_initial_layer_single >= %d}"
+    "M190 S{bed_temperature_initial_layer_single}{endif}" % UNHEATED_BED_BELOW
+)
 
 # The publication chamber policy. install-presets.py locates this exact text.
 #
@@ -82,7 +114,7 @@ ORCA_CHAMBER_BLOCK = "\n".join([
     ";  chamber control off entirely. Unchecked activation uses bare M191 and",
     ";  its own 22 C minimum / 32 C target fallback.",
     ORCA_PREFLIGHT_BLOCK,
-    "M140 S[bed_temperature_initial_layer_single]",
+    ORCA_BED_SET,
     "{if activate_chamber_temp_control[0]}",
     "{if chamber_temperature[0] > 0}",
     "{if chamber_minimal_temperature[0] > 0}",
@@ -111,7 +143,8 @@ ORCA_START_TAIL = "\n".join([
     "@@COOLDOWN@@",
     # Stock START_PRINT does not guarantee a settled bed before calibration.
     # The public profile must provide that wait even without our replacement.
-    "M190 S[bed_temperature_initial_layer_single]",
+    # Skipped for an unheated bed, which ORCA_BED_SET already set to 0.
+    ORCA_BED_WAIT,
     "START_PRINT",
     # The tier's X/Y and Z currents, from the print preset's Notes, generated
     # from source/model.json by tools/generate.py (current_block). After
@@ -164,7 +197,7 @@ ORCA_SHADOW_CHAMBER_BLOCK = "\n".join([
     ";  The spool gate stays ahead of bed heat here too: a sandbox test print",
     ";  consumes the same real filament as a publication one.",
     ORCA_PREFLIGHT_BLOCK,
-    "M140 S[bed_temperature_initial_layer_single]",
+    ORCA_BED_SET,
     "{if activate_chamber_temp_control[0]}",
     "{if chamber_temperature[0] > 0}",
     "{if chamber_minimal_temperature[0] > 0}",

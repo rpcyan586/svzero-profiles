@@ -23,7 +23,7 @@ installed version or measured performance.
 | Slicer | Identify the profile version and invoke preflight before heating. |
 | Slicer / chamber macros | Set the bed target and apply the slicer's chamber policy. Native `M191 S` waits for a rear-sensor minimum; `M141` sets a separate cooling ceiling. The optional Python helper uses its qualified observation/prediction instead. |
 | Slicer | `SET_CLEAN_TEMP MATERIAL=…` selects the cleaning temperature **and starts nozzle heating**; arm material-dependent cooldown. |
-| Slicer | Wait for the bed with `M190`, then call `START_PRINT`. This early wait preserves compatibility with stock Sovol macros. |
+| Slicer | Wait for the bed with `M190`, then call `START_PRINT`. This early wait preserves compatibility with stock Sovol macros. A first-layer bed under 20 °C means unheated: the bed is set to 0 and nothing waits on it, because Orca cannot express 0 and `M190 S1` never settles. |
 | `START_PRINT` → `CLEAN_NOZZLE` | Home if needed, park over the pad and wait for cleaning temperature. Retract, scrub through cooldown using the taught pad height, wait at probe temperature over the pad, then one touch at 3 mm/s on the plate margin to squash any ooze, and lift. The scrub's depth is the taught pad height; there is no initial brush-datum tap. |
 | `START_PRINT` | Run optional camera tuning, recheck the bed target with `M190`, clear the G-code Z offset and invoke firmware-specific Z calibration, then record the nozzle temperature that Z reference was taken at. Rehome Z and calibrate the bed mesh. On 1.3.7, refine the Z reference (below). Heater targets remain active through this sequence. |
 | `START_PRINT` | Release any remaining chamber-helper bed carry, park over the pad and return to the slicer. |
@@ -141,6 +141,7 @@ operator's Zero2, runs 12 and 13 below. On the 1.3.7 tare-tap path, against the
 
 | First layer | Presets | Offset |
 |---|---|---|
+| 195 °C | PHA | +0.05 mm |
 | 223 °C | PLA - Brass | +0.08 mm |
 | 237 °C | PLA - Steel, PLA Silk | +0.10 mm |
 | 242 °C | TPU | +0.11 mm |
@@ -150,8 +151,8 @@ operator's Zero2, runs 12 and 13 below. On the 1.3.7 tare-tap path, against the
 
 These are the profiles' temperatures as rebased for the pack's PT1000 sensor
 reading (`hotend_pt1000.cfg`); each is what the nozzle reached at the old set
-point (230, 245, 250, 265 and 280 °C) on Sovol's sensor curve. PCTG is not
-rebased.
+point (230, 245, 250, 265 and 280 °C) on Sovol's sensor curve. PCTG and PHA
+are not rebased.
 
 k belongs to one machine's nozzle, heater block and probe, so on any other Zero
 it is an estimate. Turn it off on a machine, or use that machine's own k, with

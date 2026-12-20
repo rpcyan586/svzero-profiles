@@ -49,6 +49,14 @@ def physical(name):
 
 FILAMENTS = sorted(Path(p).stem for p in glob.glob(str(ROOT / "bundles/ps-presets/filament/*.ini")))
 
+# Presets that ship NO shrinkage compensation, by decision, with the reason.
+# Every other filament ships a class-nominal value.
+NO_SHRINKAGE = {
+    "SV Zero PHA": "operator, 2026-12-20: no PHA filament figure exists, and a "
+                   "molded PHB homopolymer's is not allPHA's",
+}
+SHRUNK = [name for name in FILAMENTS if name not in NO_SHRINKAGE]
+
 
 def pct(v):
     return "%g%%" % round(v, 4)
@@ -56,10 +64,13 @@ def pct(v):
 
 class ShrinkagePolarityTests(unittest.TestCase):
     def test_every_filament_ships_a_shrinkage_that_enlarges(self):
-        # Never zero (every filament ships a class-nominal value), and a
-        # physical shrinkage is positive: the compensation scales UP.
-        self.assertEqual(len(FILAMENTS), 10)
-        for name in FILAMENTS:
+        # Never zero (every filament but NO_SHRINKAGE's ships a class-nominal
+        # value), and a physical shrinkage is positive: the compensation
+        # scales UP.
+        self.assertEqual(len(FILAMENTS), 11)
+        self.assertLessEqual(set(NO_SHRINKAGE), set(FILAMENTS))
+        self.assertEqual(len(SHRUNK), 10)
+        for name in SHRUNK:
             xy, z = physical(name)
             self.assertGreater(xy, 0, name)
             self.assertGreater(z, 0, name)
@@ -77,7 +88,7 @@ class ShrinkagePolarityTests(unittest.TestCase):
             (ROOT / "bundles/ps3/SVZero/preset-filament-svzero.yaml").read_text())}
         bundles = {rel: G.parse_ini(ROOT / "bundles" / rel)
                    for rel in ("SVZero_PrusaSlicer.ini", "ps-vendor/SVZero.ini")}
-        for name in FILAMENTS:
+        for name in SHRUNK:
             xy, z = physical(name)
             with self.subTest(filament=name):
                 flat = ini(ROOT / "bundles/ps-presets/filament" / ("%s.ini" % name))
@@ -92,7 +103,7 @@ class ShrinkagePolarityTests(unittest.TestCase):
 
     def test_measured_size_artefacts_carry_100_minus_the_shrinkage(self):
         ss = G.parse_ini(ROOT / "bundles/SVZero_SuperSlicer.ini")
-        for name in FILAMENTS:
+        for name in SHRUNK:
             xy, z = physical(name)
             with self.subTest(filament=name):
                 self.assertEqual(ini(ROOT / "bundles/ss-presets/filament" / ("%s.ini" % name))
@@ -103,6 +114,36 @@ class ShrinkagePolarityTests(unittest.TestCase):
                     doc = json.loads((ROOT / "bundles" / rel / ("%s.json" % name)).read_text())
                     self.assertEqual(doc["filament_shrink"], [pct(100 - xy)], rel)
                     self.assertEqual(doc["filament_shrinkage_compensation_z"], [pct(100 - z)], rel)
+
+    def test_no_shrinkage_presets_carry_none_in_any_artefact(self):
+        # The decision is "no compensation", so no artefact may carry a value,
+        # not even a neutral 0% or 100% that a later edit could take for one.
+        for name in NO_SHRINKAGE:
+            ftype = ini(ROOT / "bundles/ps-presets/filament" / ("%s.ini" % name))["filament_type"]
+            self.assertNotIn(ftype, MATERIALS, name)
+        ps3 = {d["name"]: d["values"] for d in yaml.safe_load_all(
+            (ROOT / "bundles/ps3/SVZero/preset-filament-svzero.yaml").read_text())}
+        bundles = {rel: G.parse_ini(ROOT / "bundles" / rel)
+                   for rel in ("SVZero_PrusaSlicer.ini", "ps-vendor/SVZero.ini",
+                               "SVZero_SuperSlicer.ini")}
+        keys = ("filament_shrinkage_compensation_xy", "filament_shrinkage_compensation_z",
+                "filament_shrink")
+        for name in NO_SHRINKAGE:
+            with self.subTest(filament=name):
+                for folder in ("ps-presets", "ss-presets"):
+                    flat = ini(ROOT / "bundles" / folder / "filament" / ("%s.ini" % name))
+                    for key in keys:
+                        self.assertNotIn(key, flat, folder)
+                for key in keys:
+                    self.assertNotIn(key, ps3[name])
+                for rel, secs in bundles.items():
+                    sec = G.flatten(secs, "filament:%s" % name)
+                    for key in keys:
+                        self.assertNotIn(key, sec, rel)
+                for rel in ("orca-vendor/SVZero/filament", "orca-filament"):
+                    doc = json.loads((ROOT / "bundles" / rel / ("%s.json" % name)).read_text())
+                    for key in keys:
+                        self.assertNotIn(key, doc, rel)
 
 
 if __name__ == "__main__":

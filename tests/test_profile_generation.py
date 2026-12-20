@@ -348,6 +348,76 @@ class ProfileGenerationTests(unittest.TestCase):
                 self.assertGreaterEqual(float(p["tree_support_branch_diameter_organic"]),
                                         2 * float(nozzle))
 
+    def test_unheated_bed_rule_is_the_same_in_every_slicer(self):
+        # 2026-12-20. Under UNHEATED_BED_BELOW the start G-code sets the bed
+        # to 0 and never waits on it: Orca cannot say "unheated" (0 means the
+        # plate is unsupported), and 1 C passed to M190 hangs the job on the
+        # Zero's PID bed and on Sovol's own M190 macro. Orca's text lives in
+        # start_gcode.py and PrusaSlicer's/SuperSlicer's in presets.json, so
+        # this ties the two to one threshold, in the source and in every
+        # shipped artefact.
+        import start_gcode
+        limit = start_gcode.UNHEATED_BED_BELOW
+        ps_set = ("{if first_layer_bed_temperature[0] < %d}M140 S0"
+                  "{else}M140 S{first_layer_bed_temperature[0]}{endif}" % limit)
+        ps_wait = ("{if first_layer_bed_temperature[0] >= %d}"
+                   "M190 S{first_layer_bed_temperature[0]}{endif}" % limit)
+        orca_set = ("{if bed_temperature_initial_layer_single < %d}M140 S0"
+                    "{else}M140 S{bed_temperature_initial_layer_single}{endif}" % limit)
+        presets = json.loads((ROOT / "source/presets.json").read_text(encoding="utf-8"))
+        start = presets["fragments"][0]["values"]["start_gcode"]
+        self.assertIn(ps_set, start)
+        self.assertIn(ps_wait, start)
+        # No unconditional bed command is left beside the rule.
+        self.assertNotIn("M140 S[first_layer_bed_temperature]", start)
+        self.assertNotIn("M190 S[first_layer_bed_temperature]", start)
+        self.assertIn(orca_set, start_gcode.ORCA_START_PREAMBLE)
+        self.assertIn(start_gcode.ORCA_BED_WAIT, start_gcode.ORCA_START_PREAMBLE)
+        self.assertNotIn("M190 S[bed_temperature_initial_layer_single]",
+                         start_gcode.ORCA_START_PREAMBLE)
+        artefacts = {
+            "ps": ROOT / "bundles/SVZero_PrusaSlicer.ini",
+            "ss": ROOT / "bundles/SVZero_SuperSlicer.ini",
+            "ps-vendor": ROOT / "bundles/ps-vendor/SVZero.ini",
+            "ps3": ROOT / "bundles/ps3/SVZero/preset-printer-svzero.yaml",
+        }
+        for name, path in artefacts.items():
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(artefact=name):
+                self.assertIn(ps_set, text)
+                self.assertIn(ps_wait, text)
+                self.assertNotIn("M190 S[first_layer_bed_temperature]", text)
+        machines = sorted((ROOT / "bundles/orca-vendor/SVZero/machine").glob("SV Zero*.json"))
+        self.assertTrue(machines)
+        for path in machines:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            text = doc.get("machine_start_gcode", "")
+            if isinstance(text, list):
+                text = text[0]
+            if not text:
+                continue
+            with self.subTest(artefact=path.name):
+                self.assertIn(orca_set, text)
+                self.assertIn(start_gcode.ORCA_BED_WAIT, text)
+
+    def test_pha_ships_an_unheated_bed_orca_will_accept(self):
+        # A plate temperature of 0 makes Orca call the filament unsupported on
+        # that plate, so PHA's unheated bed is a nonzero value under the
+        # threshold, on all four plates and both layers.
+        import start_gcode
+        doc = json.loads((ROOT / "bundles/orca-vendor/SVZero/filament/SV Zero PHA.json")
+                         .read_text(encoding="utf-8"))
+        for plate in ("cool", "eng", "hot", "textured"):
+            for suffix in ("", "_initial_layer"):
+                key = "%s_plate_temp%s" % (plate, suffix)
+                with self.subTest(key=key):
+                    value = float(doc[key][0])
+                    self.assertGreater(value, 0)
+                    self.assertLess(value, start_gcode.UNHEATED_BED_BELOW)
+        self.assertEqual(doc["chamber_minimal_temperature"], ["0"])
+        self.assertEqual(doc["additional_cooling_fan_speed"], ["100"])
+        self.assertEqual(doc["close_fan_the_first_x_layers"], ["0"])
+
 
 if __name__ == "__main__":
     unittest.main()

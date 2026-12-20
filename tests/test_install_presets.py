@@ -34,14 +34,22 @@ def render_orca_block(block, values):
     """
     def truth(expression):
         expression = expression.strip()
-        if ">" in expression:
-            left, right = expression.split(">", 1)
-            return lookup(left.strip()) > float(right.strip())
+        # Two-character operators first, or ">=" splits on its ">".
+        for op, compare in ((">=", float.__ge__), ("<=", float.__le__),
+                            (">", float.__gt__), ("<", float.__lt__)):
+            if op in expression:
+                left, right = expression.split(op, 1)
+                return compare(lookup(left.strip()), float(right.strip()))
         return lookup(expression) != 0.0
 
     def lookup(reference):
+        # `key[0]` for a per-extruder vector, bare `key` for a scalar such as
+        # bed_temperature_initial_layer_single.
         name, _, index = reference.partition("[")
-        return float(values[name][int(index.rstrip("]"))])
+        value = values[name]
+        if index:
+            return float(value[int(index.rstrip("]"))])
+        return float(value[0] if isinstance(value, list) else value)
 
     out = []
     stack = []
@@ -145,7 +153,10 @@ class InstallPresetsTest(unittest.TestCase):
                          if line and not line.startswith(";")]
                 self.assertEqual(lines[0], start_gcode.SVZERO_REQUIRE_LINE)
                 self.assertEqual(lines[1], "_PREFLIGHT")
-                self.assertTrue(lines[2].startswith("M140 "))
+                # The first heater command is the bed's, either branch.
+                self.assertTrue(lines[2].startswith(
+                    "{if bed_temperature_initial_layer_single < %d}M140 S0"
+                    % start_gcode.UNHEATED_BED_BELOW), lines[2])
 
     def test_normal_orca_start_honors_activation(self):
         start = MODULE.ORCA_NORMAL_CHAMBER_START
@@ -201,12 +212,50 @@ class InstallPresetsTest(unittest.TestCase):
                         "activate_chamber_temp_control": [active],
                         "chamber_temperature": [target],
                         "chamber_minimal_temperature": [minimal],
+                        "bed_temperature_initial_layer_single": "100",
                     })
                     self.assertEqual(
                         [line for line in rendered
                          if line.startswith(("M191", "M141"))],
                         expected,
                     )
+
+    def test_orca_unheated_bed_is_zero_and_never_waited_for(self):
+        # 2026-12-20. Orca cannot express an unheated bed: a plate temperature
+        # of 0 means the filament does not support that plate, so a cold-bed
+        # material asks for 1 C. Passed through, M190 S1 waits for ever on the
+        # Zero's PID bed, and Sovol's M190 macro waits at S +/- 2. Below the
+        # threshold the bed is set to 0 and nothing waits; at or above it the
+        # old behaviour stands. Rendered, not searched for, and with the exact
+        # lines named for each branch.
+        limit = start_gcode.UNHEATED_BED_BELOW
+        cases = {
+            "1": (["M140 S0"], []),
+            str(limit - 1): (["M140 S0"], []),
+            str(limit): (["M140 S%d" % limit], ["M190 S%d" % limit]),
+            "65": (["M140 S65"], ["M190 S65"]),
+        }
+        for bed, (set_lines, wait_lines) in cases.items():
+            values = {
+                "activate_chamber_temp_control": ["1"],
+                "chamber_temperature": ["20"],
+                "chamber_minimal_temperature": ["0"],
+                "bed_temperature_initial_layer_single": bed,
+            }
+            for name, block in (
+                ("normal", MODULE.ORCA_NORMAL_CHAMBER_START),
+                ("shadow", MODULE.ORCA_SHADOW_CHAMBER_START),
+            ):
+                with self.subTest(block=name, bed=bed):
+                    rendered = render_orca_block(block, values)
+                    self.assertEqual(
+                        [line for line in rendered if line.startswith("M140")],
+                        set_lines)
+            with self.subTest(wait=True, bed=bed):
+                rendered = render_orca_block(start_gcode.ORCA_BED_WAIT, values)
+                self.assertEqual(rendered, wait_lines)
+                self.assertIn(start_gcode.ORCA_BED_WAIT,
+                              start_gcode.ORCA_START_PREAMBLE)
 
     def test_orca_shadow_mode_moves_bed_before_anchor_and_nozzle_after(self):
         with tempfile.TemporaryDirectory() as directory:
