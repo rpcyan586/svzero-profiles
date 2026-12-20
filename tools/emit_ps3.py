@@ -459,11 +459,26 @@ def build_presets(presets, schema, model, report):
 
 # --- vendor.yaml ---------------------------------------------------------------
 
-def build_vendor_docs(model, version, precision_nozzles, printer_name):
+def legacy_models(presets, machine_name):
+    """{precision: sorted printer_model values} of the PS2 printers, per mode.
+
+    PS3 matches a project saved by 2.x to the first printer config whose
+    legacy_printer_model names the project's printer_model, and looks at
+    nothing else (PresetMetadataLegacyLoader.cpp, alpha15). Until 2026-12-13
+    both configs claimed "SV Zero", so a Precision project opened as the
+    standard printer.
+    """
+    out = collections.defaultdict(set)
+    for name, kv in presets["printer"].items():
+        out[_parse_printer(name, machine_name)[1]].add(kv.get("printer_model", ""))
+    return {prec: sorted(v) for prec, v in out.items()}
+
+
+def build_vendor_docs(model, version, precision_nozzles, printer_name, legacy=None):
     """vendor + printer + tools + sheet + feeder + printer_configs.
 
     One YAML stream, matching how Prusa keep theirs: their vendor.yaml is 69
-    documents of six different kinds.
+    documents of six different kinds. `legacy` is legacy_models().
     """
     machine = model["machine"]
     nozzles = [float(n) for n in machine["nozzles"]]
@@ -564,9 +579,9 @@ def build_vendor_docs(model, version, precision_nozzles, printer_name):
             "id": pid,
             "name": name,
             "printer": pid,
-            # The printer_model PS2 profiles and their G-code carry, so a PS2
+            # The printer_model this mode's PS2 printers carry, so a PS2
             # project finds this printer. Prusa set it on every config.
-            "legacy_printer_model": [printer_name],
+            "legacy_printer_model": (legacy or {}).get(pid.endswith("precision"), [printer_name]),
             # The nozzle the machine ships with. The others are offered by the
             # Add Printer wizard because they are tools, not presets.
             "tools": [{"tool": "0.4"}],
@@ -703,7 +718,8 @@ def emit(model, out_dir, version, presets, idx_lines, zip_path):
     report = collections.defaultdict(set)
     printer_doc, print_docs, tool_print_doc, filament_docs, precision_nozzles = \
         build_presets(presets, schema, model, report)
-    vendor_docs = build_vendor_docs(model, version, precision_nozzles, model["machine"]["name"])
+    legacy = legacy_models(presets, model["machine"]["name"])
+    vendor_docs = build_vendor_docs(model, version, precision_nozzles, model["machine"]["name"], legacy)
 
     problems = check_docs(vendor_docs, vendor_schema, VENDOR_KINDS)
     problems += check_docs([printer_doc, tool_print_doc] + print_docs + filament_docs,
@@ -711,6 +727,10 @@ def emit(model, out_dir, version, presets, idx_lines, zip_path):
                                "printer", "print", "tool_print", "material", "filament")})
     problems += ["%s: %s" % (k, ", ".join(sorted(v))) for k, v in report.items()
                  if k.startswith("PROBLEM")]
+    shared = set(legacy.get(True, [])) & set(legacy.get(False, []))
+    if shared:
+        problems.append("both machine modes claim legacy_printer_model %s; PS3 "
+                        "opens every such 2.x project as the first" % sorted(shared))
 
     vend = os.path.join(out_dir, "SVZero")
     os.makedirs(vend, exist_ok=True)

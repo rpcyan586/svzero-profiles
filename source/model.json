@@ -436,6 +436,8 @@
       "_nozzles_why": "0.4 and below (operator, 2026-10-14), every nozzle the pack ships under the 0.4. It was 0.4 only from 2026-10-05, because a nozzle swap is a hardware modification on the Zero; the small nozzles were added to the standard printer the same day, and fine detail is what both are for.",
       "printer": "SV Zero Precision %sn",
       "orca_model": "SV Zero Precision",
+      "printer_model": "SV Zero Precision",
+      "_printer_model_why": "PrusaSlicer's and SuperSlicer's printer_model for this mode's printers (2026-12-13). PrusaSlicer 3 matches a project saved by 2.x to the first printer config whose legacy_printer_model names it (PresetMetadataLegacyLoader.cpp), so while both modes said SV Zero a Precision project opened as the standard printer on 3.0.0-alpha15. The standard printer's is presets.json's.",
       "orca_machine": "SV Zero Precision %s nozzle",
       "default_layer": 0.08,
       "_default_layer_why": "Orca's default print profile for each precision machine: 0.08, or the nozzle's thickest precision layer where 0.08 is outside its band (0.06 on the 0.2 and 0.25).",

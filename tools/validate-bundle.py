@@ -240,6 +240,9 @@ def check(path):
     # skew_correction in square brackets, written in prose inside a `;` line --
     # and the templater does not care that the line is a comment. Every real
     # placeholder here is a config option name, so the option list is the oracle.
+    # Inside {} a bracket is an index, not a placeholder -- PrusaSlicer's
+    # CLEAR uses nozzle_diameter[initial_tool] (generate.py, ps_dialect) -- so
+    # those expressions are left out of this scan.
     CUSTOM_GCODE = ("start_gcode", "end_gcode", "before_layer_gcode",
                     "layer_gcode", "toolchange_gcode", "between_objects_gcode",
                     "start_filament_gcode", "end_filament_gcode",
@@ -248,7 +251,7 @@ def check(path):
     for n, sec in secs.items():
         for key in CUSTOM_GCODE:
             for tok in sorted(set(re.findall(r"\[([A-Za-z_][A-Za-z_0-9]*)\]",
-                                             sec.get(key, "")))):
+                                             re.sub(r"\{[^{}]*\}", "", sec.get(key, ""))))):
                 if tok not in PS_OPTS:
                     problems.append(
                         "%s: %s references [%s], which is not a slicer option -- "

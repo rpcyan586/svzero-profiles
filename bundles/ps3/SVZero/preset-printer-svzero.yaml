@@ -74,7 +74,6 @@ values:
   printer_technology: FFF
   printer_notes: SV Zero (Klipper). Place svzero_bed.stl and svzero_bed.svg where SuperSlicer can find
     them.
-  printer_model: SV Zero
 variants:
 - condition: printer.base_model == "SVZERO" and !printer.precision
   id: H1lMuwPT+gAnDin0FtwBiw
@@ -326,6 +325,7 @@ variants:
       CLEAR={skirt_distance + skirts * first_layer_extrusion_width[initial_tool] + 2}
 
       SET_PRINT_STATS_INFO TOTAL_LAYER={total_layer_count}'
+    printer_model: SV Zero
   variants:
   - condition: tool.nozzle_diameter == 0.2
     id: v5Cte3cEN/eeV9ceuZWQ0g
@@ -599,6 +599,7 @@ variants:
       CLEAR={skirt_distance + skirts * first_layer_extrusion_width[initial_tool] + 2}
 
       SET_PRINT_STATS_INFO TOTAL_LAYER={total_layer_count}'
+    printer_model: SV Zero Precision
     machine_max_feedrate_x:
     - 300.0
     - 200.0
