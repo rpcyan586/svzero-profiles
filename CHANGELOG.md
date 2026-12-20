@@ -23,6 +23,25 @@ as it was. Tested on 3.0.0-alpha15 with the Git bundle.
   layer-height settings from any single-extruder 2.x project. That is
   PrusaSlicer's converter.
 
+### Fixed: a pause or filament change added in the slicer did nothing
+
+- **A pause added at a layer never paused.** The profiles left the pause
+  G-code unset, so PrusaSlicer sent its default `M601`, which no Zero firmware
+  defines, and SuperSlicer and OrcaSlicer sent nothing. They now send `PAUSE`,
+  Sovol's stock macro, the same on 1.3.7 and 1.4.7.
+- **A filament change at a layer sent a bare `T1` from OrcaSlicer**, which the
+  Zero answers with "Unknown command", and nothing from SuperSlicer. They now
+  send `M600`, which on stock firmware parks and unloads 80 mm of filament.
+  Feed the new filament to the nozzle, then resume; resuming reloads 40 mm.
+  PrusaSlicer already sent `M600`.
+- **OrcaSlicer also sets `manual_filament_change`**, so a two-filament job
+  doesn't run `M600` before its first layer.
+- **Checked on a 1.3.7 Zero** with OrcaSlicer jobs. `PAUSE` parked the head
+  and held the nozzle at temperature, and `RESUME` carried the job on. `M600`
+  parked it for a filament change, and `RESUME STATE=filament_change` carried
+  on from there. The nozzle was clogged during these runs, so print quality
+  across a pause is not yet checked.
+
 ## 2.2.0
 
 ### Fixed: on 1.4.6 and later, every print re-homed X and Y before the mesh

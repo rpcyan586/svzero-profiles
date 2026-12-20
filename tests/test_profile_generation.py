@@ -247,6 +247,37 @@ class ProfileGenerationTests(unittest.TestCase):
                     self.assertGreaterEqual(height + 1e-9, bounds[0])
                     self.assertLessEqual(height, bounds[1] + 1e-9)
 
+    def test_pause_and_filament_change_reach_every_printer_in_all_slicers(self):
+        # Stock Zero firmware (1.3.7 and 1.4.7) has PAUSE, RESUME and M600 and no
+        # M601 or Tn. Unset, PrusaSlicer pauses with M601, SuperSlicer and Orca
+        # send nothing, and Orca sends a bare Tn for a filament change.
+        bundles = ROOT / "bundles"
+        for relative in ("SVZero_SuperSlicer.ini", "SVZero_PrusaSlicer.ini", "ps-vendor/SVZero.ini"):
+            sections = G.parse_ini(bundles / relative)
+            names = [n for n in sections if re.match(r"printer:SV Zero .*\dn$", n)]
+            self.assertTrue(names, relative)
+            for name in names:
+                with self.subTest(bundle=relative, printer=name):
+                    flat = G.flatten(sections, name)
+                    self.assertEqual(flat["pause_print_gcode"], "PAUSE")
+                    self.assertEqual(flat["color_change_gcode"], "M600")
+        for path in sorted([*(bundles / "ps-presets/printer").glob("*.ini"),
+                            *(bundles / "ss-presets/printer").glob("*.ini")]):
+            values = dict(line.split(" = ", 1) for line in path.read_text().splitlines()
+                          if " = " in line and not line.startswith("#"))
+            with self.subTest(preset="%s/%s" % (path.parent.parent.name, path.name)):
+                self.assertEqual(values["pause_print_gcode"], "PAUSE")
+                self.assertEqual(values["color_change_gcode"], "M600")
+        machines = sorted((bundles / "orca-vendor/SVZero/machine").glob("SV Zero*nozzle.json"))
+        self.assertTrue(machines)
+        for path in machines:
+            machine = json.loads(path.read_text())
+            with self.subTest(machine=path.name):
+                self.assertEqual(machine["machine_pause_gcode"], "PAUSE")
+                self.assertEqual(machine["change_filament_gcode"], "M600")
+                # Without it a two-filament job runs M600 before the first layer.
+                self.assertEqual(machine["manual_filament_change"], "1")
+
     def test_invalid_machine_limits_are_rejected(self):
         model = G.load("model.json")
         for low, high in (("0", "80%"), ("80%", "20%"), ("20%", "101%"), ("20%", "nan")):

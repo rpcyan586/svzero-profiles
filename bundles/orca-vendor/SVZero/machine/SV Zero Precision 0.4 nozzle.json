@@ -115,6 +115,9 @@
   "max_layer_height": [
     "0.32"
   ],
+  "machine_pause_gcode": "PAUSE",
+  "change_filament_gcode": "M600",
+  "manual_filament_change": "1",
   "retract_when_changing_layer": [
     "1"
   ],
