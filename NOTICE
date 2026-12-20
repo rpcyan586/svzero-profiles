@@ -46,7 +46,8 @@ README).
 The bed texture PNG is "Sovol Zero buildplate texture" by Chinchill
 (https://www.printables.com/model/1263730), unmodified, under Creative Commons
 Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/); its copy with a
-10 mm grid added, for PrusaSlicer and SuperSlicer, is under the same licence. The bed SVG is
+10 mm grid added, for PrusaSlicer and SuperSlicer, is under the same licence. The README
+cover, docs/images/cover.png, is a render of the bed with that texture on it. The bed SVG is
 an original schematic preview, GPL-3.0. The bed STL is Sovol's
 own CAD for the Zero's hotbed (STEP/hotbed kit.STEP in
 https://github.com/Sovol3d/SOVOL-ZERO, which has no licence file; see Sovol's
