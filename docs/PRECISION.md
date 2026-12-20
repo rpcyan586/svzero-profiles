@@ -49,7 +49,7 @@ Why these values:
 1. Install the firmware-matched macro pack (INSTALL.md section 2). Its
    include must come after printer.cfg's stepper sections, where INSTALL.md
    puts it.
-2. Copy `optional-macros/svzero-mode-precision.cfg.off` into the pack's
+2. Copy `macro-pack/svzero-mode-precision.cfg.off` into the pack's
    `svzero/` directory, beside the firmware file, unchanged. With the `.off` the
    printer stays in standard mode. The firmware file includes
    `svzero-mode-*.cfg` from its own directory, so a mode file anywhere else is
@@ -70,7 +70,7 @@ in the console reports the current mode.
 
 **Automatically, with the optional Moonraker component.** It needs Install
 step 2 done: it switches modes by renaming that file, `.off` or not. Copy
-`optional-macros/svzero_mode_switch.py` to `~/moonraker/moonraker/components/`,
+`macro-pack/svzero_mode_switch.py` to `~/moonraker/moonraker/components/`,
 add a section to `moonraker.conf`:
 
     [svzero_mode_switch]

@@ -29,7 +29,7 @@ Install the macro pack, or raise the nozzle and first-layer temperatures by
 that much.
 
 **The macro pack:** follow [INSTALL.md](INSTALL.md). Copy only the
-consolidated config for your firmware from `optional-macros/` and add one include.
+consolidated config for your firmware from `macro-pack/` and add one include.
 The Python enhancements are optional. Install the macro pack only once if using
 several slicers.
 

@@ -48,34 +48,34 @@ class ReleaseBundles(unittest.TestCase):
                                                    "bundles/", ".github/")) for n in files))
                 self.assertFalse(any("personal" in n for n in files))
                 self.assertEqual({n for n in files if n.endswith(".cfg")},
-                                 {"optional-macros/" + n for n in
+                                 {"macro-pack/" + n for n in
                                   ("svzero-1.3.7.cfg", "svzero-1.4.x.cfg", "svzero-python.cfg",
                                    "camera_auto.cfg")})
                 self.assertEqual({n for n in files if n.endswith(".py")},
-                                 {"optional-macros/" + n for n in
+                                 {"macro-pack/" + n for n in
                                   ("chamber_preheat.py", "spool_guard.py", "moonraker.py",
                                    "svzero_mode_switch.py", "camera_auto.py")})
                 # camera_auto is opt-in, and ships as its source files.
-                self.assertEqual(files["optional-macros/camera_auto.py"],
+                self.assertEqual(files["macro-pack/camera_auto.py"],
                                  self.files["klipper/camera_auto.py"])
-                self.assertEqual(files["optional-macros/camera_auto.cfg"],
+                self.assertEqual(files["macro-pack/camera_auto.cfg"],
                                  self.files["klipper/config/camera_auto.cfg"])
-                self.assertEqual(files["optional-macros/svzero_mode_switch.py"],
+                self.assertEqual(files["macro-pack/svzero_mode_switch.py"],
                                  self.files["moonraker/svzero_mode_switch.py"])
                 self.assertIn("LICENSE", files)
                 self.assertIn("NOTICE", files)
                 self.assertIn("LICENSES/AGPL-3.0.txt", files)
                 for name in ("svzero-1.3.7.cfg", "svzero-1.4.x.cfg", "svzero-python.cfg"):
-                    content = files["optional-macros/" + name]
+                    content = files["macro-pack/" + name]
                     self.assertEqual(content, self.files["bundles/klipper/" + name])
                     # Self-contained except for the machine-mode include, which
                     # Klipper resolves at runtime against the mode file present.
                     self.assertNotRegex(content.decode(),
                                         r"(?m)^\s*\[include (?!svzero-mode-\*\.cfg\])")
-                self.assertEqual(files["optional-macros/svzero-mode-precision.cfg.off"],
+                self.assertEqual(files["macro-pack/svzero-mode-precision.cfg.off"],
                                  self.files["klipper/modes/svzero-mode-precision.cfg"])
                 for name in ("chamber_preheat.py", "spool_guard.py", "moonraker.py"):
-                    self.assertEqual(files["optional-macros/" + name], self.files["klipper/" + name])
+                    self.assertEqual(files["macro-pack/" + name], self.files["klipper/" + name])
 
     def test_extracted_downloads_support_documented_copy_or_import(self):
         with tempfile.TemporaryDirectory() as tmp:

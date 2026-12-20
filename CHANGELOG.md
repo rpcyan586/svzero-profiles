@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed: the ZIP's macro folder is `macro-pack/`
+
+- **It was `optional-macros/`.** The name told users the pack could be
+  skipped, and one did. It now matches what the guides call the pack. The
+  files inside are unchanged.
+- **Instructions written for 2.2.1 and earlier** that name `optional-macros/`
+  mean this folder.
+
 ## 2.2.1
 
 ### Fixed: an unheated bed no longer hangs the start

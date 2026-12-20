@@ -42,7 +42,7 @@ The Python helpers have loaded when `HELP` lists `CHAMBER_PREHEAT_WAIT` and
 
 ## 1. Install one native config
 
-Back up `printer.cfg` and any files you will replace. From `optional-macros/`,
+Back up `printer.cfg` and any files you will replace. From `macro-pack/`,
 copy **one** of these files into `~/printer_data/config/svzero/`:
 
 | Installed firmware | File to copy |
@@ -106,8 +106,8 @@ covers measuring it.
 Skip this section to retain native-only behavior. To enable both enhancements:
 
 1. Copy `chamber_preheat.py`, `spool_guard.py` and `moonraker.py` from
-   `optional-macros/` into `~/klipper/klippy/extras/`, backing up any existing files.
-2. Copy `optional-macros/svzero-python.cfg` into `~/printer_data/config/svzero/`.
+   `macro-pack/` into `~/klipper/klippy/extras/`, backing up any existing files.
+2. Copy `macro-pack/svzero-python.cfg` into `~/printer_data/config/svzero/`.
 3. Add this include after your firmware include, before `SAVE_CONFIG`:
 
 ```ini
