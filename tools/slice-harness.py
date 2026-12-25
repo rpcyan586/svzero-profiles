@@ -371,7 +371,8 @@ def ps3_install(work):
     configs carry only the 0.4 nozzle -- a user picks another in the Add
     Printer wizard, which has no CLI. So the presets are the artefact's, and
     vendor.yaml gains one test-only config per other nozzle each model
-    supports, named "SV Zero 0.6", "SV Zero Precision 0.25" and so on.
+    supports, named "SV Zero 0.6", "SV Zero Precision 0.25", "SV Zero 0.4 Steel"
+    and so on.
     """
     d = os.path.join(work, "ps3data")
     if d in _PS3_INSTALLED:
@@ -427,6 +428,13 @@ def slice_ps3(work, nozzle, tier, filament, obj, shrink=None):
     # here, and "SV Zero 1.0n" is "SV Zero 1": PS3 names a tool by its number.
     m = re.fullmatch(r"(.+) ([\d.]+)n", printer_name(nozzle, tier))
     printer = "%s %g" % (m.group(1), float(m.group(2)))
+    # "SV Zero PLA - Steel" is "SV Zero PLA" here, on the config whose tool is
+    # "0.4 Steel" (emit_ps3.merge_nozzle_pairs); ps3_install adds those configs.
+    import emit_ps3
+    ps2_filaments = {os.path.basename(f)[:-4] for f in glob.glob(os.path.join(d, "filament", "*.ini"))}
+    filament, hardened = emit_ps3.ps3_filament(filament, ps2_filaments)
+    if hardened:
+        printer += " Steel"
     out = os.path.join(work, "ps3.gcode")
     if os.path.exists(out):
         os.remove(out)

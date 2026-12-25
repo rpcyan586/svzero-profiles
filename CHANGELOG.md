@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+### Fixed: the bed model loads without repair messages
+
+- **PrusaSlicer logged 23 mesh-repair lines** each time it drew the bed
+  ("edge … doesn't match", "probably a mobius part"), where the hotbed
+  CAD's parts meet. The model is now repaired once, so it loads clean. 66
+  small faces are re-triangulated on the same points; it looks the same, in
+  every slicer.
+
+### Added: PrusaSlicer 3 shows the Zero, takes the nozzle as hardware, and says which colour to load
+
+- **The printer has its pictures.** PrusaSlicer 3 draws the Zero's own bed,
+  lead screws and plate texture, the ones PrusaSlicer 2 uses, and the Add
+  Printer wizard shows the printer, badged TUNED, and PRECISION on SV Zero
+  Precision. The files ship in the bundle with their credits.
+- **A colour change names the colour.** Before the pause, the printer's
+  display and Mainsail's status line show `Load #FF0000` (the colour picked on
+  the layer slider), and the console logs it. The message clears when the
+  print resumes. M600 itself is unchanged, and both commands are stock on every
+  Zero firmware, with or without the macro pack.
+- **A hardened steel nozzle is a printer choice, not a filament.** In the
+  Add Printer wizard, pick "0.4 Steel" (or another size) for the nozzle.
+  PrusaSlicer 3 then lists one SV Zero PLA, PLA Silk and PETG, and gives
+  them the steel nozzle's hotter temperatures and lower flow cap. The
+  separate "- Brass" and "- Steel" presets stay in PrusaSlicer 2, OrcaSlicer
+  and SuperSlicer, which have no way to tie a filament to the nozzle. A
+  project saved in PrusaSlicer 2 with one of those presets opens with its own
+  saved values.
+- **The bundle now needs PrusaSlicer 3.0.0-beta1 or later.** Earlier builds
+  have no colour placeholder, so their exports would fail at a colour change;
+  they now decline the bundle instead. PrusaSlicer's own beta1 profiles need
+  beta1 too.
+
 ### Fixed: PrusaSlicer 3.0.0-beta1 loads the bundle without errors
 
 - **beta1 removed `max_print_speed` and the Print Settings

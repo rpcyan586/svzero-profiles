@@ -77,6 +77,37 @@ Third-party vendors are not on Prusa's preset server yet, and
 PRUSA_PRESET_REPO_URL accepts Prusa domains only. What alpha12 and later load is
 a local source zip (`--preset-update-add-local`), whose layout is
 write_local_source's docstring.
+
+THE PRINTER'S PICTURES ARE ITS `visual`
+--------------------------------------------------------------------------
+A printer model names a bed model, a bed texture and a thumbnail, the picture
+the Add Printer wizard shows. PS3 reads them from presets/<repo>/<vendor>/assets/
+(HwPrinterConfig::relative_path_to_assets, beta1) and loads PNG, JPG and SVG
+(ImageCodec.cpp). The bed is PS2's own: the printer presets' bed_custom_model
+and bed_custom_texture, which PS2 can only resolve through install-presets.py,
+become the visual here. Each file ships with its credits.
+
+THE NOZZLE IS CHOSEN WITH THE PRINTER, NOT THE FILAMENT
+--------------------------------------------------------------------------
+PS2 and Orca need "SV Zero PLA - Brass" and "- Steel": a hardened nozzle wants
+hotter temperatures and a lower flow cap, and a filament preset is their only
+place. Here each pair is one filament, "SV Zero PLA", whose steel values are a
+variant on the tool feature nozzle_hardened, and every nozzle size has a second
+tool, "0.4 Steel", that sets it. That is Prusa's own pattern for its high-flow
+nozzle ("0.4 HF" sets nozzle_high_flow), and the Add Printer wizard offers each
+tool slot every tool whose condition holds (PresetInteractor::get_tool_items).
+The values still live in the filament: beta1 lets no tool override a filament
+option. The variant is unnamed, so both printers list the one name (operator,
+2026-12-25); a 2.x project naming "... - Brass" or "- Steel" then opens with
+its own saved values rather than a preset found by name.
+
+THE COLOUR CHANGE NAMES THE COLOUR, AND NEEDS BETA1
+--------------------------------------------------------------------------
+beta1 gives color_change_gcode the "#RRGGBB" picked on the layer slider as
+{color_change_color} (PD-2425). Earlier builds have no such variable, and the
+placeholder language cannot ask whether one exists, so a colour change would
+fail their export; MIN_SLICER is beta1, as it is for Prusa's own beta1 bundle,
+and an older build declines the bundle instead.
 """
 import base64
 import collections
@@ -85,6 +116,7 @@ import io
 import json
 import os
 import re
+import shutil
 import zipfile
 
 import yaml
@@ -109,9 +141,28 @@ SKIP = frozenset((
 # other kind of infill.
 RENAMES = {"first_layer_infill_speed": "first_layer_solid_infill_speed"}
 
-# Paths only install-presets.py can resolve; a PS3 bundle carries its own
-# assets instead (`visual`), which this bundle does not have yet.
-NO_PATH_KEYS = frozenset(("bed_custom_model", "bed_custom_texture"))
+# Paths only install-presets.py can resolve for PS2. Here they become the
+# printer models' `visual`, with the files in the bundle's assets/.
+NO_PATH_KEYS = {"bed_custom_model": "bed_model", "bed_custom_texture": "bed_texture"}
+
+# PS2 filament pairs that differ only by nozzle material (module docstring).
+BRASS, STEEL = " - Brass", " - Steel"
+HARDENED = "nozzle_hardened"
+
+# The Add Printer wizard's picture of each printer model: Orca's own Sovol Zero
+# cover, badged "TUNED", and "PRECISION" on the Precision model.
+THUMBNAILS = {"svzero": "svzero_cover.png", "svzero-precision": "svzero_precision_cover.png"}
+
+# Every asset travels with its credits: CC BY attribution has to accompany the
+# texture, and the covers are OrcaSlicer's image.
+ASSET_CREDITS = {
+    "svzero_bed.stl": "svzero_bed.CREDITS.md",
+    "svzero_bed.png": "svzero_bed.CREDITS.md",
+    "svzero_bed_grid.png": "svzero_bed.CREDITS.md",
+    "svzero_bed.svg": "svzero_bed.CREDITS.md",
+    "svzero_cover.png": "svzero_cover.CREDITS.md",
+    "svzero_precision_cover.png": "svzero_cover.CREDITS.md",
+}
 
 
 def stable_id(*parts):
@@ -234,6 +285,93 @@ def ps3_gcode(text, schema):
     return re.sub(r"\{[^{}]*\}", index, text)
 
 
+def ps3_color_change(gcode):
+    """The colour change, with the new filament's colour said before it.
+
+    M600 cannot carry the colour itself: Klipper parses the arguments of a
+    letter-and-number command as single letters, so COLOR=... would arrive as
+    C, O, L and the rest. The colour goes on lines of its own, M117 for the
+    printer's display and Mainsail's status line and M118 for the console, both
+    stock on 1.3.7 and 1.4.x ([display], [respond]). Klipper strips only `;`
+    comments, so the `#` survives (gcode.py). The guard keeps a colour change
+    with no colour from saying a bare "Load". The closing M117 clears the
+    message after RESUME: a paused virtual_sdcard reads no further line
+    (virtual_sdcard.py, must_pause_work).
+    """
+    return ('{if color_change_color != ""}M117 Load {color_change_color}\n'
+            'M118 Colour change: load {color_change_color}\n'
+            '{endif}%s\nM117' % gcode.rstrip("\n"))
+
+
+def ps3_filament(name, ps2_names):
+    """(PS3 filament name, needs the hardened tool) for a PS2 filament name.
+
+    A Brass or Steel preset is merged only when both halves exist; a lone one
+    keeps its PS2 name.
+    """
+    for suffix, other, hardened in ((BRASS, STEEL, False), (STEEL, BRASS, True)):
+        if name.endswith(suffix) and name[:-len(suffix)] + other in ps2_names:
+            return name[:-len(suffix)], hardened
+    return name, False
+
+
+def merge_nozzle_pairs(filament_docs):
+    """One filament per Brass/Steel pair, with the steel values as a variant.
+
+    Returns (documents, merged names, problems). Brass is the base: it is the
+    nozzle the Zero ships with, and the tool without the feature.
+    """
+    names = {d["name"] for d in filament_docs}
+    by_name = {d["name"]: d for d in filament_docs}
+    out, merged, problems = [], [], []
+    for doc in filament_docs:
+        base, hardened = ps3_filament(doc["name"], names)
+        if base == doc["name"]:
+            out.append(doc)
+            continue
+        if hardened:
+            continue
+        steel = by_name[base + STEEL]
+        if steel["condition"] != doc["condition"]:
+            problems.append("%s and its Steel half fit different printers" % doc["name"])
+        missing = sorted(set(doc["values"]) - set(steel["values"]))
+        if missing:
+            problems.append("%s sets %s and its Steel half does not" % (doc["name"], missing))
+        diff = {k: v for k, v in steel["values"].items() if doc["values"].get(k) != v}
+        out.append({
+            "kind": "filament", "id": stable_id("filament", base), "name": base,
+            "condition": doc["condition"], "values": doc["values"],
+            "variants": [{"condition": "tool.%s" % HARDENED,
+                          "id": stable_id("filament", base, HARDENED),
+                          "values": diff}]})
+        merged.append(base)
+    return out, merged, problems
+
+
+def visuals(presets, assets_dir):
+    """({printer model id: visual}, the asset files it names, problems).
+
+    Every PS2 printer carries the same bed; a second value is a problem rather
+    than a choice, since a printer model has one visual.
+    """
+    problems, bed = [], {}
+    for ps2_key, key in NO_PATH_KEYS.items():
+        found = {kv.get(ps2_key, "") for kv in presets["printer"].values()}
+        if len(found) != 1:
+            problems.append("printers disagree on %s: %s" % (ps2_key, sorted(found)))
+        value = sorted(found)[-1] if found else ""
+        if value:
+            bed[key] = value
+    out = {pid: dict(bed, thumbnail=thumb) for pid, thumb in THUMBNAILS.items()}
+    files = sorted({f for v in out.values() for f in v.values()})
+    for f in files:
+        if f not in ASSET_CREDITS:
+            problems.append("asset %s has no credits file" % f)
+        elif not os.path.isfile(os.path.join(assets_dir, f)):
+            problems.append("asset %s is not in assets/" % f)
+    return out, files, problems
+
+
 def typed(kind, kv, schema, report):
     """One PS2 preset's INI values split into {ps3 kind: values}."""
     out = collections.defaultdict(dict)
@@ -249,7 +387,7 @@ def typed(kind, kv, schema, report):
         if key in SKIP or key == "support_material_auto":
             continue
         if key in NO_PATH_KEYS:
-            report["dropped: a path only install-presets.py resolves"].add(key)
+            report["carried as the printer models' visual"].add(key)
             continue
         dest = schema.home(kind, key)
         if dest is None:
@@ -264,6 +402,9 @@ def typed(kind, kv, schema, report):
             if new != val:
                 report["indexed per-tool options in G-code expressions"].add(key)
             val = new
+        if key == "color_change_gcode" and val:
+            val = ps3_color_change(val)
+            report["named the new filament's colour"].add(key)
         if dest != kind:
             report["moved %s -> %s" % (kind, dest)].add(key)
         out[dest][key] = val
@@ -474,11 +615,14 @@ def legacy_models(presets, machine_name):
     return {prec: sorted(v) for prec, v in out.items()}
 
 
-def build_vendor_docs(model, version, precision_nozzles, printer_name, legacy=None):
+def build_vendor_docs(model, version, precision_nozzles, printer_name, legacy=None,
+                      visual=None, steel=False):
     """vendor + printer + tools + sheet + feeder + printer_configs.
 
     One YAML stream, matching how Prusa keep theirs: their vendor.yaml is 69
-    documents of six different kinds. `legacy` is legacy_models().
+    documents of six different kinds. `legacy` is legacy_models(), `visual`
+    the first item visuals() returns, `steel` whether any filament pair was
+    merged, which is what the steel tools are for.
     """
     machine = model["machine"]
     nozzles = [float(n) for n in machine["nozzles"]]
@@ -507,9 +651,12 @@ def build_vendor_docs(model, version, precision_nozzles, printer_name, legacy=No
         features = {"supports_%s_nozzle" % _nozzle_key(_g(n)): {"default": True}
                     for n in nozzle_set}
         features.update(extra or {})
-        return {"kind": "printer", "technology": "FFF", "id": pid, "name": name,
-                "model": {"base_model": MODEL_ID, "model": model_id},
-                "tool_count": 1, "features": features}
+        doc = {"kind": "printer", "technology": "FFF", "id": pid, "name": name,
+               "model": {"base_model": MODEL_ID, "model": model_id},
+               "tool_count": 1, "features": features}
+        if (visual or {}).get(pid):
+            doc["visual"] = visual[pid]
+        return doc
 
     docs = [
         {
@@ -522,6 +669,8 @@ def build_vendor_docs(model, version, precision_nozzles, printer_name, legacy=No
                 "tool": {
                     "nozzle_diameter": {"default": 0.4, "user_editable": False},
                     "nozzle_high_flow": {"default": False, "user_editable": False},
+                    # Set by the "<d> Steel" tools; filaments test it.
+                    HARDENED: {"default": False, "user_editable": False},
                 },
                 # The Zero ships one plate: the golden PEI. `cold` exists because
                 # a cryoplate profile is a live possibility -- chamber_preheat.cfg
@@ -548,6 +697,19 @@ def build_vendor_docs(model, version, precision_nozzles, printer_name, legacy=No
             # high-flow terms because they have those machines.
             "condition": "printer.supports_%s_nozzle" % _nozzle_key(_g(noz)),
             "features": {"nozzle_diameter": {"default": noz}},
+        })
+    # A 2.x project says nothing of the nozzle's material, and
+    # PresetMetadataLegacyLoader.cpp takes the first tool whose diameter
+    # matches. Tool definitions are a std::map keyed by id, so "0.4" sorts
+    # before "0.4-steel" and such a project gets brass.
+    for noz in nozzles if steel else ():
+        docs.append({
+            "kind": "tool",
+            "technology": "FFF",
+            "id": "%s-steel" % _g(noz),
+            "name": "%s Steel" % _g(noz),
+            "condition": "printer.supports_%s_nozzle" % _nozzle_key(_g(noz)),
+            "features": {"nozzle_diameter": {"default": noz}, HARDENED: {"default": True}},
         })
 
     docs += [
@@ -674,12 +836,15 @@ def write_local_source(bundle_dir, zip_path, vendor, version):
       manifest.json                      name, id, url (LocalPresetUpdaterRepository)
       vendor_indices.zip                 <Vendor>.idx (stage_indices_from_repository)
       <Vendor>/<version>/manifest.json   [{filename, filehash: sha256 hex}]
-      <Vendor>/<version>/<files>
+      <Vendor>/<version>/<files>         assets/ included, named assets/<file>
 
     `id` names the directory the presets land in (<datadir>/presets/local/<id>).
     """
     vdir = os.path.join(bundle_dir, vendor)
-    files = sorted(f for f in os.listdir(vdir) if os.path.isfile(os.path.join(vdir, f)))
+    # beta1 refuses a manifest name that would leave the version directory
+    # (stays_inside_destination, PresetUpdaterUtils.cpp); a subdirectory is fine.
+    files = sorted(os.path.relpath(os.path.join(d, f), vdir).replace(os.sep, "/")
+                   for d, _, names in os.walk(vdir) for f in names)
     data = {f: open(os.path.join(vdir, f), "rb").read() for f in files}
     manifest = [{"filename": f, "filehash": hashlib.sha256(data[f]).hexdigest()} for f in files]
     idx = "%s.idx" % vendor
@@ -698,7 +863,9 @@ def write_local_source(bundle_dir, zip_path, vendor, version):
 
 # --- emit ------------------------------------------------------------------------
 
-MIN_SLICER = "3.0.0-alpha12"
+# beta1: color_change_gcode uses {color_change_color}, which earlier builds
+# lack (module docstring). Prusa's own beta1 .idx says the same.
+MIN_SLICER = "3.0.0-beta1"
 
 
 def emit(model, out_dir, version, presets, idx_lines, zip_path):
@@ -719,9 +886,18 @@ def emit(model, out_dir, version, presets, idx_lines, zip_path):
     printer_doc, print_docs, tool_print_doc, filament_docs, precision_nozzles = \
         build_presets(presets, schema, model, report)
     legacy = legacy_models(presets, model["machine"]["name"])
-    vendor_docs = build_vendor_docs(model, version, precision_nozzles, model["machine"]["name"], legacy)
+    filament_docs, merged, pair_problems = merge_nozzle_pairs(filament_docs)
+    if merged:
+        report["merged Brass and Steel into one filament"] |= set(merged)
+    assets_src = os.path.join(root, "assets")
+    visual, asset_files, visual_problems = visuals(presets, assets_src)
+    if not precision_nozzles:
+        visual.pop("svzero-precision", None)
+    vendor_docs = build_vendor_docs(model, version, precision_nozzles, model["machine"]["name"],
+                                    legacy, visual, steel=bool(merged))
 
-    problems = check_docs(vendor_docs, vendor_schema, VENDOR_KINDS)
+    problems = list(visual_problems) + pair_problems
+    problems += check_docs(vendor_docs, vendor_schema, VENDOR_KINDS)
     problems += check_docs([printer_doc, tool_print_doc] + print_docs + filament_docs,
                            preset_schema, {k: "top-fragment" for k in (
                                "printer", "print", "tool_print", "material", "filament")})
@@ -741,6 +917,13 @@ def emit(model, out_dir, version, presets, idx_lines, zip_path):
     for old in os.listdir(vend):
         if old.endswith(".yaml"):
             os.remove(os.path.join(vend, old))
+    assets = os.path.join(vend, "assets")
+    shutil.rmtree(assets, ignore_errors=True)
+    os.makedirs(assets)
+    shipped = sorted(set(asset_files) | {ASSET_CREDITS[f] for f in asset_files if f in ASSET_CREDITS})
+    for f in shipped:
+        if os.path.isfile(os.path.join(assets_src, f)):
+            shutil.copyfile(os.path.join(assets_src, f), os.path.join(assets, f))
     write_stream(os.path.join(vend, "vendor.yaml"), vendor_docs)
     write_stream(os.path.join(vend, "preset-printer-svzero.yaml"), [printer_doc])
     write_stream(os.path.join(vend, "preset-print-svzero.yaml"), print_docs)
@@ -753,4 +936,4 @@ def emit(model, out_dir, version, presets, idx_lines, zip_path):
         for line in idx_lines:
             fh.write(line + "\n")
     write_local_source(out_dir, zip_path, "SVZero", version)
-    return 7, problems, {k: sorted(v) for k, v in sorted(report.items())}
+    return 7 + len(shipped), problems, {k: sorted(v) for k, v in sorted(report.items())}

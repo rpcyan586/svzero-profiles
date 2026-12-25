@@ -49,6 +49,9 @@ features:
     nozzle_high_flow:
       default: false
       user_editable: false
+    nozzle_hardened:
+      default: false
+      user_editable: false
   sheet:
     cold:
       default: false
@@ -87,6 +90,10 @@ features:
     default: true
   supports_14_nozzle:
     default: true
+visual:
+  bed_model: svzero_bed.stl
+  bed_texture: svzero_bed_grid.png
+  thumbnail: svzero_cover.png
 ---
 kind: printer
 technology: FFF
@@ -107,6 +114,10 @@ features:
     default: true
   precision:
     default: true
+visual:
+  bed_model: svzero_bed.stl
+  bed_texture: svzero_bed_grid.png
+  thumbnail: svzero_precision_cover.png
 ---
 kind: tool
 technology: FFF
@@ -197,6 +208,116 @@ condition: printer.supports_14_nozzle
 features:
   nozzle_diameter:
     default: 1.4
+---
+kind: tool
+technology: FFF
+id: 0.2-steel
+name: 0.2 Steel
+condition: printer.supports_02_nozzle
+features:
+  nozzle_diameter:
+    default: 0.2
+  nozzle_hardened:
+    default: true
+---
+kind: tool
+technology: FFF
+id: 0.25-steel
+name: 0.25 Steel
+condition: printer.supports_025_nozzle
+features:
+  nozzle_diameter:
+    default: 0.25
+  nozzle_hardened:
+    default: true
+---
+kind: tool
+technology: FFF
+id: 0.3-steel
+name: 0.3 Steel
+condition: printer.supports_03_nozzle
+features:
+  nozzle_diameter:
+    default: 0.3
+  nozzle_hardened:
+    default: true
+---
+kind: tool
+technology: FFF
+id: 0.4-steel
+name: 0.4 Steel
+condition: printer.supports_04_nozzle
+features:
+  nozzle_diameter:
+    default: 0.4
+  nozzle_hardened:
+    default: true
+---
+kind: tool
+technology: FFF
+id: 0.5-steel
+name: 0.5 Steel
+condition: printer.supports_05_nozzle
+features:
+  nozzle_diameter:
+    default: 0.5
+  nozzle_hardened:
+    default: true
+---
+kind: tool
+technology: FFF
+id: 0.6-steel
+name: 0.6 Steel
+condition: printer.supports_06_nozzle
+features:
+  nozzle_diameter:
+    default: 0.6
+  nozzle_hardened:
+    default: true
+---
+kind: tool
+technology: FFF
+id: 0.8-steel
+name: 0.8 Steel
+condition: printer.supports_08_nozzle
+features:
+  nozzle_diameter:
+    default: 0.8
+  nozzle_hardened:
+    default: true
+---
+kind: tool
+technology: FFF
+id: 1-steel
+name: 1 Steel
+condition: printer.supports_1_nozzle
+features:
+  nozzle_diameter:
+    default: 1.0
+  nozzle_hardened:
+    default: true
+---
+kind: tool
+technology: FFF
+id: 1.2-steel
+name: 1.2 Steel
+condition: printer.supports_12_nozzle
+features:
+  nozzle_diameter:
+    default: 1.2
+  nozzle_hardened:
+    default: true
+---
+kind: tool
+technology: FFF
+id: 1.4-steel
+name: 1.4 Steel
+condition: printer.supports_14_nozzle
+features:
+  nozzle_diameter:
+    default: 1.4
+  nozzle_hardened:
+    default: true
 ---
 kind: sheet
 id: golden_pei
