@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed: the bed model loads without repair messages
+
+- **PrusaSlicer logged 23 mesh-repair lines** each time it drew the bed
+  ("edge … doesn't match", "probably a mobius part"), where the hotbed
+  CAD's parts meet. The model is now repaired once, so it loads clean. 66
+  small faces are re-triangulated on the same points; it looks the same, in
+  every slicer.
+
 ### Added: PrusaSlicer 3 shows the Zero, takes the nozzle as hardware, and says which colour to load
 
 - **The printer has its pictures.** PrusaSlicer 3 draws the Zero's own bed,
