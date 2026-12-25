@@ -37,6 +37,15 @@ under *Local sources*, then add *SV Zero* or *SV Zero Precision* as a printer. F
 `--preset-update-add-local bundles/SVZero_PrusaSlicer3.zip` followed by
 `--preset-update` does the same; that route is the tested one.
 
+Two things about a local source, seen on 3.0.0-beta1, matter when you test
+a build of your own. PrusaSlicer installs it only when its version is newer
+than the one installed: a rebuilt zip that keeps `VERSION` is registered and
+quietly not installed. And it remembers the source by the path it was first
+added from (`zip_path` in `shared_runtime/RepositoryManifest.json`) and
+installs that file again at every start, even after you remove the source
+and add another. Test in a data directory of its own (`--datadir`), give a
+test build its own pre-release version, and keep it at one path.
+
 Macro sources stay separate under `klipper/config/`. `tools/build-macros.py`
 expands each firmware's explicit include tree into one config under
 `bundles/klipper/`, with a separate opt-in config for the two Python helpers.
