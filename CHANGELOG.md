@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Fixed: PrusaSlicer 3.0.0-beta1 loads the bundle without errors
+
+- **beta1 removed `max_print_speed` and the Print Settings
+  `max_volumetric_speed`,** and the bundle still set both, so every slice
+  logged about 100 `Invalid key` errors. The bundle no longer sets them.
+- **Nothing printed changes.** The first only capped autospeed, for a speed
+  left at 0, and no preset leaves one at 0. The second was the hotend's
+  50 mm³/s ceiling, and every filament's own limit is lower. PrusaSlicer 3
+  keeps only the filament's.
+- **alpha12 to alpha15 use their defaults for the two**, which change nothing
+  either.
+- **Checked on beta1:** 0.4 Standard and Precision slices identical to
+  before, and shrinkage compensation on every filament.
+
 ### Changed: the ZIP's macro folder is `macro-pack/`
 
 - **It was `optional-macros/`.** The name told users the pack could be

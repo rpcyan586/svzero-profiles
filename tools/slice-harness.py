@@ -91,7 +91,7 @@ VOL_MIN, VOL_MAX = 0.10, 3.0
 # Against a slicer's OWN recorded number, where determinism makes it meaningful.
 BASELINE_TOL = 0.02
 PRUSA_BRANCH = "stable"      # 2.9.x; the beta alongside it is 3.0
-PRUSA3_BRANCH = "beta"       # 3.0.0-alphaN, flathub-beta
+PRUSA3_BRANCH = "beta"       # 3.0.0 pre-releases (beta1 from 2026-12-16), flathub-beta
 PRUSA_ID = "com.prusa3d.PrusaSlicer"
 ORCA_ID = "com.orcaslicer.OrcaSlicer"
 
@@ -937,7 +937,10 @@ def physical_shrinkage(ss, filament):
     mats = G.load("filament-shrink.json")["materials"]
     ftype = G.flatten(ss, "filament:%s" % filament).get("filament_type")
     m = mats.get("PLA Silk" if "Silk" in filament else ftype) or mats.get(ftype)
-    return float(m["xy"]), float(m["z"])
+    # No row means no compensation, as apply_shrinkage reads it: SV Zero PHA
+    # has none on purpose. tests/test_shrinkage.py's NO_SHRINKAGE is what
+    # catches a row missing by mistake.
+    return (float(m["xy"]), float(m["z"])) if m else (0.0, 0.0)
 
 
 def shrink_slice(w, work, filament, obj, shrink):
