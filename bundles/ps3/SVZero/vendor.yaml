@@ -87,6 +87,10 @@ features:
     default: true
   supports_14_nozzle:
     default: true
+visual:
+  bed_model: svzero_bed.stl
+  bed_texture: svzero_bed_grid.png
+  thumbnail: svzero_cover.png
 ---
 kind: printer
 technology: FFF
@@ -107,6 +111,10 @@ features:
     default: true
   precision:
     default: true
+visual:
+  bed_model: svzero_bed.stl
+  bed_texture: svzero_bed_grid.png
+  thumbnail: svzero_precision_cover.png
 ---
 kind: tool
 technology: FFF

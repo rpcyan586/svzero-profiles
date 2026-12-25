@@ -195,7 +195,9 @@ class Ps3BundleTests(unittest.TestCase):
         self.assertEqual(vendor["version"], version)
         with zipfile.ZipFile(ROOT / "bundles/SVZero_PrusaSlicer3.zip") as z:
             names = set(z.namelist())
-            files = sorted(p.name for p in BUNDLE.iterdir())
+            files = sorted(p.relative_to(BUNDLE).as_posix() for p in BUNDLE.rglob("*")
+                           if p.is_file())
+            self.assertIn("assets/svzero_bed.stl", files)
             self.assertEqual(names, {"manifest.json", "vendor_indices.zip",
                                      "SVZero/%s/manifest.json" % version}
                              | {"SVZero/%s/%s" % (version, f) for f in files})
@@ -208,6 +210,37 @@ class Ps3BundleTests(unittest.TestCase):
                 self.assertEqual(idx.read("SVZero.idx"),
                                  (ROOT / "bundles/ps3/SVZero.idx").read_bytes())
             self.assertEqual(json.loads(z.read("manifest.json"))["id"], "svzero-fff")
+
+    def test_each_printer_model_has_its_pictures_and_their_credits(self):
+        # beta1 serves visual files from <vendor>/assets/ and loads PNG, JPG
+        # and SVG. The bed is PS2's own; each file ships with its credits.
+        ps2 = (ROOT / "bundles/ps-presets/printer/SV Zero 0.4n.ini").read_text().splitlines()
+        bed = dict(line.split(" = ", 1) for line in ps2 if line.startswith("bed_custom_"))
+        printers = [d for d in docs("vendor.yaml") if d["kind"] == "printer"]
+        self.assertEqual({p["id"] for p in printers}, set(E.THUMBNAILS))
+        for p in printers:
+            v = p["visual"]
+            self.assertEqual((v["bed_model"], v["bed_texture"]),
+                             (bed["bed_custom_model"], bed["bed_custom_texture"]))
+            self.assertEqual(v["thumbnail"], E.THUMBNAILS[p["id"]])
+            for f in v.values():
+                self.assertRegex(f, r"\.(png|jpg|jpeg|svg|stl)$")
+                self.assertEqual((BUNDLE / "assets" / f).read_bytes(),
+                                 (ROOT / "assets" / f).read_bytes())
+                self.assertTrue((BUNDLE / "assets" / E.ASSET_CREDITS[f]).is_file())
+
+    def test_colour_change_names_the_colour_and_needs_beta1(self):
+        # {color_change_color} exists from beta1 only, and the placeholder
+        # language cannot ask whether a variable exists, so the bundle must
+        # decline older builds rather than fail their export.
+        (printer,) = docs("preset-printer-svzero.yaml")
+        gcode = printer["values"]["color_change_gcode"]
+        self.assertTrue(gcode.startswith('{if color_change_color != ""}'))
+        self.assertIn("M117 Load {color_change_color}\n", gcode)
+        self.assertIn("{endif}M600\nM117", gcode)
+        self.assertNotIn("M600 ", gcode)  # Klipper would read COLOR=... as single letters
+        idx = (ROOT / "bundles/ps3/SVZero.idx").read_text().splitlines()
+        self.assertEqual(idx[0], "min_slic3r_version = 3.0.0-beta1")
 
     def test_local_source_zip_is_stored(self):
         # Deflate's bytes differ between zlib builds; stored members rebuild alike.

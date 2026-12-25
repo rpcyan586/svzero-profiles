@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Added: PrusaSlicer 3 shows the Zero, and says which colour to load
+
+- **The printer has its pictures.** PrusaSlicer 3 draws the Zero's own bed,
+  lead screws and plate texture, the ones PrusaSlicer 2 uses, and the Add
+  Printer wizard shows the printer, badged TUNED, and PRECISION on SV Zero
+  Precision. The files ship in the bundle with their credits.
+- **A colour change names the colour.** Before the pause, the printer's
+  display and Mainsail's status line show `Load #FF0000` (the colour picked on
+  the layer slider), and the console logs it. The message clears when the
+  print resumes. M600 itself is unchanged, and both commands are stock on every
+  Zero firmware, with or without the macro pack.
+- **The bundle now needs PrusaSlicer 3.0.0-beta1 or later.** Earlier builds
+  have no colour placeholder, so their exports would fail at a colour change;
+  they now decline the bundle instead. PrusaSlicer's own beta1 profiles need
+  beta1 too.
+
 ### Fixed: PrusaSlicer 3.0.0-beta1 loads the bundle without errors
 
 - **beta1 removed `max_print_speed` and the Print Settings

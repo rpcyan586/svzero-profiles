@@ -30,8 +30,8 @@ Zero filaments under `OrcaSlicer/`, each with its own `provenance.json`.
 Schema attribution is in
 [source/ps3/PROVENANCE.md](../source/ps3/PROVENANCE.md).
 `bundles/SVZero_PrusaSlicer3.zip` is the PrusaSlicer 3 bundle as a local preset
-source, which is how PrusaSlicer 3.0.0-alpha12 and later load a third-party
-vendor until Prusa's preset server carries them. It is in Git only for now, not
+source, which is how PrusaSlicer 3 loads a third-party vendor until Prusa's
+preset server carries them. It needs 3.0.0-beta1 or later. It is in Git only for now, not
 a release download. To try it, open **Preset sources & updates**, choose **Add ZIP**
 under *Local sources*, then add *SV Zero* or *SV Zero Precision* as a printer. From a shell,
 `--preset-update-add-local bundles/SVZero_PrusaSlicer3.zip` followed by
@@ -63,7 +63,7 @@ python tools/slice-harness.py --matrix --workdir "$HOME/svzero-slice-check" --ke
 ```
 
 PrusaSlicer 3 is opt-in: `--slicers ps,ps3` also slices `bundles/ps3` with the
-flathub-beta build, 3.0.0-alpha12 or later. The harness installs the bundle into
+flathub-beta build, 3.0.0-beta1 or later. The harness installs the bundle into
 a fresh data directory with one extra, test-only printer config per nozzle,
 because the command line cannot choose a nozzle the way the Add Printer wizard
 does. To test a build installed beside your own, point `FLATPAK_USER_DIR` at
