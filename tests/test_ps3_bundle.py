@@ -229,6 +229,36 @@ class Ps3BundleTests(unittest.TestCase):
                                  (ROOT / "assets" / f).read_bytes())
                 self.assertTrue((BUNDLE / "assets" / E.ASSET_CREDITS[f]).is_file())
 
+    def test_brass_and_steel_are_one_filament_chosen_by_the_tool(self):
+        # The nozzle's material is a tool, as Prusa's high-flow nozzle is; the
+        # steel values hang off it, and nothing else differs.
+        def ini(path):
+            return dict(l.split(" = ", 1) for l in path.read_text().splitlines() if " = " in l)
+        ps2 = {p.stem for p in (ROOT / "bundles/ps-presets/filament").glob("*.ini")}
+        pairs = sorted(n[:-len(E.BRASS)] for n in ps2
+                       if n.endswith(E.BRASS) and n[:-len(E.BRASS)] + E.STEEL in ps2)
+        self.assertTrue(pairs)
+        filaments = {d["name"]: d for d in docs("preset-filament-svzero.yaml")}
+        self.assertFalse({n for n in filaments if n.endswith((E.BRASS, E.STEEL))})
+        for base in pairs:
+            (variant,) = filaments[base]["variants"]
+            self.assertEqual(variant["condition"], "tool.%s" % E.HARDENED)
+            self.assertNotIn("name", variant)  # one name on both nozzles (operator, 2026-12-25)
+            brass = ini(ROOT / "bundles/ps-presets/filament" / (base + E.BRASS + ".ini"))
+            steel = ini(ROOT / "bundles/ps-presets/filament" / (base + E.STEEL + ".ini"))
+            differ = {k for k in steel if brass.get(k) != steel[k]} - {"filament_settings_id"}
+            self.assertEqual(set(variant["values"]), differ)
+        tools = [d for d in docs("vendor.yaml") if d["kind"] == "tool"]
+        brass_tools = {t["features"]["nozzle_diameter"]["default"]: t for t in tools
+                       if E.HARDENED not in t["features"]}
+        steel_tools = {t["features"]["nozzle_diameter"]["default"]: t for t in tools
+                       if t["features"].get(E.HARDENED, {}).get("default")}
+        self.assertEqual(set(steel_tools), set(brass_tools))
+        for noz, t in steel_tools.items():
+            self.assertEqual(t["condition"], brass_tools[noz]["condition"])
+            self.assertEqual(t["name"], "%s Steel" % brass_tools[noz]["name"])
+            self.assertLess(brass_tools[noz]["id"], t["id"])  # 2.x projects get brass
+
     def test_colour_change_names_the_colour_and_needs_beta1(self):
         # {color_change_color} exists from beta1 only, and the placeholder
         # language cannot ask whether a variable exists, so the bundle must

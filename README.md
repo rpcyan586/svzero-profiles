@@ -73,7 +73,8 @@ From a **Git checkout**:
    using File → Import → Import Config Bundle.
 3. **PrusaSlicer 3 (3.0.0-beta1 or later):** add
    `bundles/SVZero_PrusaSlicer3.zip`, unextracted, with **Add ZIP** under
-   *Local sources* in **Preset sources & updates**.
+   *Local sources* in **Preset sources & updates**. For a hardened steel
+   nozzle, pick "0.4 Steel" (or your size) when you add the printer.
 4. **OrcaSlicer:** with Orca closed, copy `bundles/orca-vendor/SVZero.json` and
    `bundles/orca-vendor/SVZero/` together into its configuration directory's
    `system/` directory. **Help → Show Configuration Folder** in Orca opens that
