@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+### Changed: the first layer is set by flow, on a wider line
+
+- **Rates, not a share of the tier's speeds.** Walls, brim and skirt run at
+  4.6 mm³/s and first-layer infill at 9.6 mm³/s on the 0.4. It was 10.5% of
+  each feature's own speed: 13.8 mm/s on the 0.4's outer wall and 1.1 mm/s on
+  the 1.4's.
+- **The first-layer line is 125% of the nozzle, up from 105%.** It's
+  0.50 × 0.25 mm on the 0.4, with the height unchanged.
+- **On the 0.4** the first layer runs walls at 41.2 mm/s and infill at
+  86.0 mm/s in every tier but Precision. In ABS at 271 °C a patch test showed
+  no gaps, curl or change in release anywhere from 1.5 to 14 mm³/s.
+- **Other nozzles get the same speeds on their own line**, so the flow grows
+  with the nozzle. Two caps apply:
+  - the tier's reference flow (21 mm³/s; Precision's 2, scaled with the
+    nozzle). Walls and infill are scaled down together when infill would
+    pass it.
+  - each feature's own speed on the other layers. No first-layer feature runs
+    faster than it does elsewhere. This binds from the 0.6 up.
+- **The 0.8–1.4 no longer crawl.** The 1.4's first-layer walls run 7.4 mm/s,
+  up from 1.1.
+- **Absolute speeds read the same in all four slicers.** PrusaSlicer 2 and 3,
+  SuperSlicer and OrcaSlicer were sliced and lay the same first layer.
+  OrcaSlicer's skirt now runs at the first-layer wall speed instead of its
+  50 mm/s default.
+- **The purge runs at the first layer's wall rate.** The start G-code passes
+  `RATE` to `PURGE_LINE`: 4.6 mm³/s on the 0.4, scaled by nozzle area and
+  capped like the walls, and never above the filament's maximum. With PLA it
+  ran 11.2 mm³/s, held only by the macro's 25 mm/s ceiling. Update the macro
+  pack with the profiles: an older `PURGE_LINE` ignores `RATE` and purges as
+  before.
+- **First-layer acceleration is unchanged.**
+
 ### Changed: the ZIP's macro folder is `macro-pack/`
 
 - **It was `optional-macros/`.** The name told users the pack could be

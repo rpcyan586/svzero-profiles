@@ -167,7 +167,9 @@ ORCA_START_TAIL = "\n".join([
     "SET_GCODE_OFFSET Z_ADJUST=-0.00 MOVE=1",
     "M104 S[nozzle_temperature_initial_layer]",
     "M109 S[nozzle_temperature_initial_layer]",
-    "PURGE_LINE VOL_MAX=[filament_max_volumetric_speed] FIL_D=[filament_diameter]"
+    # RATE, the first layer's wall rate, is filled from source/model.json
+    # first_layer by tools/generate.py (purge_rate), per machine.
+    "PURGE_LINE RATE=@@PURGE_RATE@@ VOL_MAX=[filament_max_volumetric_speed] FIL_D=[filament_diameter]"
     " NOZZLE=[nozzle_diameter] CLEAR={skirt_distance + skirt_loops * initial_layer_line_width + 2}",
 ])
 

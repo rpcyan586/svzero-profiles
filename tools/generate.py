@@ -1031,6 +1031,9 @@ def derive(model, ss, keymap):
         # sensor curve, and hotend_pt1000.cfg replaces that curve.
         "sensor": apply_hotend_sensor(ss, load("hotend-sensor.json")),
         "modes": apply_modes(model, ss),
+        # After modes: each mode printer's start G-code is the standard one,
+        # copied, and its RATE is the mode's.
+        "first_layer": apply_first_layer(model, ss),
     }
 
 
@@ -1246,6 +1249,158 @@ def apply_flow_model(model, ss):
             if v2 < v1 - 1e-6 and "motion" not in (l1, l2):
                 report.append(("RAMP", "%s nozzle: %s uses %.1f mm3/s then %s uses %.1f"
                                % (noz, t1, v1, t2, v2), 0, 0, 0, 0, 0, "error"))
+    return changed, report
+
+
+def bead_section(width, height):
+    """PrusaSlicer's bead, a rectangle with round ends: h (w - h) + pi h^2 / 4."""
+    return height * (width - height) + math.pi * height * height / 4
+
+
+def length_of(value, nozzle):
+    """A width or height as SuperSlicer reads it: a percentage is of the nozzle."""
+    text = str(value).strip()
+    if text.endswith("%"):
+        return float(text[:-1]) / 100.0 * nozzle
+    return float(text)
+
+
+def tier_flow(model, tier, nozzle):
+    """A tier's reference_flow on this nozzle, or None for a tier without one.
+
+    A mode authored on one nozzle scales its budget with the bore, exactly as
+    apply_flow_model reads it.
+    """
+    flow = model["flow_model"]["reference_flow"].get(tier)
+    if not isinstance(flow, (int, float)):
+        return None
+    ref = (mode_of(model, tier)[1] or {}).get("flow_reference_nozzle")
+    return flow * nozzle / float(ref) if ref else float(flow)
+
+
+def first_layer_speeds(model, tier, nozzle, width, height):
+    """(wall, infill, scale) in mm/s for a first-layer bead of width x height.
+
+    The reference bead's speeds (model.json first_layer), scaled down together
+    where the infill flow on this bead would pass the tier's reference_flow, so
+    walls and infill keep their ratio. None for a tier without a reference_flow.
+    apply_first_layer then caps each at the preset's own feature speed.
+    """
+    fl = model["first_layer"]
+    rb = fl["reference_bead"]
+    a_ref = bead_section(rb["width"], rb["height"])
+    wall, infill = fl["wall_flow"] / a_ref, fl["infill_flow"] / a_ref
+    budget = tier_flow(model, tier, nozzle)
+    if budget is None:
+        return None
+    scale = min(1.0, budget / (infill * bead_section(width, height)))
+    return wall * scale, infill * scale, scale
+
+
+def standard_tiers(model):
+    """Tiers a standard printer runs: those with a reference_flow and no mode."""
+    return [t for t, v in model["flow_model"]["reference_flow"].items()
+            if isinstance(v, (int, float)) and not mode_of(model, t)[1]]
+
+
+def purge_rate(model, tiers):
+    """PURGE_LINE's RATE for a printer whose presets are `tiers`, as a G-code expression.
+
+    The first layer's wall rate on this nozzle: the reference wall flow scaled
+    by nozzle area, under the same cap first_layer_speeds puts on the walls.
+    The printer's start G-code cannot read the print preset's first-layer speed:
+    PrusaSlicer 3 opens a 2.x project with first_layer_speed and
+    first_layer_height as per-tool vectors, which 2.9 refuses to index (see
+    ps_dialect). nozzle_diameter is a vector in both, so the rate is written
+    through it. The tiers of one printer must share a reference_flow.
+    """
+    fl, fm = model["first_layer"], model["flow_model"]
+    rb = fl["reference_bead"]
+    flows = {fm["reference_flow"][t] for t in tiers}
+    refs = {(mode_of(model, t)[1] or {}).get("flow_reference_nozzle") for t in tiers}
+    if len(flows) != 1 or len(refs) != 1:
+        raise SystemExit("purge_rate: tiers %s do not share one reference_flow" % sorted(tiers))
+    flow, ref = flows.pop(), refs.pop()
+    d = "(nozzle_diameter[0] / %g)" % rb["nozzle"]
+    budget = "%g * (nozzle_diameter[0] / %s)" % (flow, ref) if ref else "%g" % flow
+    return "{min(%g * %s * %s, %s * %g / %g)}" % (
+        fl["wall_flow"], d, d, budget, fl["wall_flow"], fl["infill_flow"])
+
+
+PURGE_RATE_SLOT = "@@PURGE_RATE@@"
+
+
+def apply_first_layer(model, ss):
+    """First-layer width and speeds from model.json first_layer, and PURGE_LINE's RATE.
+
+    Every concrete preset gets absolute first_layer_speed (walls, brim, skirt)
+    and first_layer_infill_speed from its own first-layer bead, and brim_speed
+    at the wall speed for Orca's skirt. Absolute values
+    read the same in all four dialects: PrusaSlicer applies first_layer_speed to
+    every first-layer move but infill and first_layer_infill_speed to the solid
+    infill, SuperSlicer applies both as maxima, Orca maps them to
+    initial_layer_speed and initial_layer_infill_speed, and PrusaSlicer 3 renames
+    the infill key (emit_ps3 RENAMES). Runs after apply_modes, which copies the
+    standard start G-code into each mode printer.
+    """
+    fl = model.get("first_layer")
+    if not fl:
+        return 0, []
+    changed, report = 0, []
+    gen = ss.get("print:*SV Zero General*")
+    if gen is not None and gen.get("first_layer_extrusion_width") != fl["width"]:
+        gen["first_layer_extrusion_width"] = fl["width"]
+        changed += 1
+    for name, kv in ss.items():
+        m = re.match(r"print:SV Zero (\d\.\d+)n - ([\d.]+)mm \((\w+)\)", name)
+        if not m:
+            continue
+        noz, tier = float(m.group(1)), m.group(3)
+        flat = flatten(ss, name)
+        width = length_of(flat["first_layer_extrusion_width"], noz)
+        height = length_of(flat["first_layer_height"], noz)
+        got = first_layer_speeds(model, tier, noz, width, height)
+        if got is None:
+            continue
+        wall, infill, scale = got
+        # Never faster than the same feature on any other layer. SuperSlicer
+        # reads both absolute speeds as maxima and would keep the slower
+        # feature speed; PrusaSlicer and Orca apply them as they are. Capped
+        # here, all four lay the same first layer. Binds on the 0.5 Strength
+        # and from the 0.6 up, where the tiers' own walls and solid infill run
+        # below the reference speeds.
+        own = resolve_speeds(flat, round_output=False)
+        feature = lambda key: float(str(own[key]).rstrip("%"))
+        wall = min(wall, feature("external_perimeter_speed"), feature("perimeter_speed"))
+        infill = min(infill, feature("solid_infill_speed"))
+        # brim_speed is SuperSlicer's brim AND skirt speed, which its
+        # first_layer_speed already caps; the keymap carries it to Orca's
+        # skirt_speed, which nothing caps and which defaults to 50 mm/s.
+        # PrusaSlicer has no such key and lays both at first_layer_speed.
+        for key, value in (("first_layer_speed", wall), ("first_layer_infill_speed", infill),
+                           ("brim_speed", wall)):
+            value = computed_motion(value)
+            if kv.get(key) != value:
+                kv[key] = value
+                changed += 1
+        area = bead_section(width, height)
+        report.append((name, wall, infill, wall * area, infill * area, scale))
+    mode_printers = {"printer:" + md["printer"] % noz: md["tiers"]
+                     for md in modes(model).values() for noz in md["nozzles"]}
+    for name, kv in ss.items():
+        g = kv.get("start_gcode")
+        if not name.startswith("printer:") or not g or PURGE_RATE_SLOT not in g:
+            continue
+        kv["start_gcode"] = g.replace(
+            PURGE_RATE_SLOT, purge_rate(model, mode_printers.get(name) or standard_tiers(model)))
+        changed += 1
+    # A mode printer derived a second time copies the standard rate, not the slot.
+    std = purge_rate(model, standard_tiers(model))
+    for name, tiers in mode_printers.items():
+        g = (ss.get(name) or {}).get("start_gcode", "")
+        if std in g:
+            ss[name]["start_gcode"] = g.replace(std, purge_rate(model, tiers))
+            changed += 1
     return changed, report
 
 
@@ -1638,30 +1793,14 @@ PS_RATIO_FROM_PCT = ("bridge_flow_ratio",)
 # slicers now emit identical first layers.
 PS_SPEED_FROM_DEFAULT_PCT = ()
 
-# first_layer_speed is a MULTIPLIER, not a reference to a base: both slicers
-# document the percentage as scaling "the current speed" / "the default speeds"
-# per feature, so 10.5% means every first-layer move runs at a tenth of its own
-# speed. The catch-all in ps_absolutise_speeds would resolve it against
-# default_speed and flatten the whole first layer to one number -- which made
-# the external perimeter the FASTEST thing on the layer instead of the slowest.
-# Measured both ways on 2026-09-01; as a percentage PrusaSlicer and SuperSlicer
-# emit an identical first layer.
-# first_layer_speed stays a percentage, deliberately.
-#
-# PrusaSlicer and SuperSlicer both read it as a per-feature MULTIPLIER, which
-# gives a GRADED first layer: every feature keeps its ratio to the others, so
-# the external perimeter stays slower than the internal one exactly as it does
-# on every other layer. Orca has one absolute field and cannot express that.
-#
-# Absolutising it to a flat 24.5 mm/s was tried on 2026-09-07 to make all three
-# identical, and reverted the same day: matching the weakest dialect throws away
-# a control the other two have, which is lowest-common-denominator rather than
-# consistency. Orca instead approximates the curve with the two fields it does
-# have -- see ORCA_FIRST_LAYER.
-#
-# The 1.575 mm/s that started all this was never this key's fault. It was an
-# unpinned small_perimeter_speed handing the multiplier a 15 mm/s base.
-PS_KEEP_PERCENT = ("first_layer_speed",)
+# Percentages ps_absolutise_speeds leaves as they are. WAS first_layer_speed,
+# kept as a 10.5% per-feature multiplier from 2026-09-01 so the first layer
+# stayed graded, and empty since 2026-12-26: the first layer is set by
+# apply_first_layer as absolute speeds from volumetric rates, the same in every
+# dialect, so nothing is left for a dialect to reinterpret. Kept as the
+# mechanism. The 1.575 mm/s first layer that started the multiplier's history
+# was an unpinned small_perimeter_speed, not the multiplier.
+PS_KEEP_PERCENT = ()
 
 # The baseline fan speed has three names and every one of the three slicers uses
 # a different one. Verified against the installed binaries on 2026-09-01, not
@@ -2206,8 +2345,8 @@ ACCEL_REFERENCE = {
 def resolve_speeds(flat, *, round_output=True):
     """Evaluate the full speed and acceleration chains before rounding to tenths.
 
-    Orca requests unrounded values because its first-layer approximation still
-    needs to multiply them. Its emitter rounds after that final calculation.
+    Unrounded on request, for a caller that computes further from them (the
+    Orca emitter, apply_first_layer) and rounds after its own last step.
     """
     out, pending = dict(flat), True
     computed = set()
@@ -2285,19 +2424,10 @@ def orca_absolutise(doc, flat, nozzle):
         except ValueError:
             return default
     accel, speed = num("default_acceleration"), num("default_speed")
-    # ORCA APPROXIMATES A CURVE IT CANNOT EXPRESS.
-    #
-    # first_layer_speed is a per-feature multiplier in PS/SS, so their first
-    # layer is GRADED -- each feature keeps its ratio to the others. Orca has two
-    # absolute fields and no multiplier, so it cannot do that. The answer is to
-    # match the multiplier's OUTPUT on the features Orca's two fields actually
-    # govern, not to flatten the other two down to Orca's limit: resolving
-    # against default_speed would put Orca at 24.5 where PS/SS run 13.8-16.7.
-    #
-    # Briefly flattened all three on 2026-09-07 and reverted the same day.
-    # Matching the weakest dialect is lowest-common-denominator, not consistency.
-    ORCA_FIRST_LAYER = {"initial_layer_speed": num("perimeter_speed"),
-                        "initial_layer_infill_speed": num("solid_infill_speed")}
+    # The first layer arrives absolute (apply_first_layer), through the keymap:
+    # initial_layer_speed and initial_layer_infill_speed. Until 2026-12-26 it
+    # was a multiplier, and this approximated it from perimeter and solid
+    # infill speeds.
     n = 0
     for k, v in list(doc.items()):
         if k in ORCA_PCT_OK or not isinstance(v, str) or not v.strip().endswith("%"):
@@ -2310,10 +2440,6 @@ def orca_absolutise(doc, flat, nozzle):
             doc[k] = computed_motion(pct / 100.0 * accel)
         elif k == "initial_layer_print_height":
             doc[k] = "%g" % (pct / 100.0 * float(nozzle))
-        elif k in ORCA_FIRST_LAYER and ORCA_FIRST_LAYER[k]:
-            # Orca rejects first-layer speeds below 1 mm/s. Large-nozzle
-            # Strength presets reach that floor after flow scaling.
-            doc[k] = computed_motion(max(1.0, pct / 100.0 * ORCA_FIRST_LAYER[k]))
         elif k.endswith("_speed") and speed:
             doc[k] = computed_motion(pct / 100.0 * speed)
         elif k == "bridge_flow":
@@ -2433,16 +2559,6 @@ def emit_orca(model, ss, keymap, out_dir):
         # object labelling -- which PURGE_LINE needs to find the print, and which
         # Sovol's own BED_MESH_CALIBRATE ADAPTIVE=1 needs to be adaptive at all.
         doc["exclude_object"] = "1"
-        # Orca splits the first layer into two absolute fields where PS/SS have
-        # one multiplier. `initial_layer_speed` arrives through the keymap;
-        # `initial_layer_infill_speed` cannot, because the emitter inverts
-        # `mapped` and two Orca keys pointing at one PS/SS key silently drops
-        # the first. Written here instead, from the same percentage.
-        # Without it Orca falls back to its own 60 mm/s default and prints a
-        # first layer 2.4x faster than the other two slicers.
-        fls = str(flat.get("first_layer_speed", "")).strip()
-        if fls.endswith("%") and not flat.get("first_layer_infill_speed", "0").strip("0. "):
-            doc["initial_layer_infill_speed"] = fls
         widths_to_mm(doc, noz)
         orca_percent_to_ratio(doc, keymap)
         orca_absolutise(doc, flat, noz)
@@ -3032,7 +3148,8 @@ def emit_orca_vendor(model, ss, out_dir):
                 tail = "\n" + after.split(ORCA_PURGE_END, 1)[1].lstrip("\n")
             preamble = ORCA_START_PREAMBLE.replace(
                 "@@CLEAN_TEMP@@", "\n".join(clean_temp_lines(load("filament-clean-temp.json")))).replace(
-                "@@COOLDOWN@@", "\n".join(cooldown_lines(load("filament-cooldown.json"))))
+                "@@COOLDOWN@@", "\n".join(cooldown_lines(load("filament-cooldown.json")))).replace(
+                PURGE_RATE_SLOT, purge_rate(model, standard_tiers(model)))
             for slot, block in orca_current_blocks(model).items():
                 preamble = preamble.replace(slot, block)
             m["machine_start_gcode"] = preamble + tail
@@ -3048,7 +3165,8 @@ def emit_orca_vendor(model, ss, out_dir):
                 tail = "\n"
             preamble = ORCA_START_PREAMBLE.replace(
                 "@@CLEAN_TEMP@@", "\n".join(clean_temp_lines(load("filament-clean-temp.json")))).replace(
-                "@@COOLDOWN@@", "\n".join(cooldown_lines(load("filament-cooldown.json"))))
+                "@@COOLDOWN@@", "\n".join(cooldown_lines(load("filament-cooldown.json")))).replace(
+                PURGE_RATE_SLOT, purge_rate(model, standard_tiers(model)))
             for slot, block in orca_current_blocks(model).items():
                 preamble = preamble.replace(slot, block)
             m["machine_start_gcode"] = preamble + tail
@@ -3133,6 +3251,11 @@ def emit_orca_vendor(model, ss, out_dir):
             if g.count("MODE=standard") != 1:
                 raise SystemExit("%s: expected one MODE=standard in the Orca start G-code" % m["name"])
             m["machine_start_gcode"] = g.replace("MODE=standard", "MODE=%s" % mode_name)
+            std_rate = purge_rate(model, standard_tiers(model))
+            if m["machine_start_gcode"].count(std_rate) != 1:
+                raise SystemExit("%s: expected one PURGE_LINE RATE in the Orca start G-code" % m["name"])
+            m["machine_start_gcode"] = m["machine_start_gcode"].replace(
+                std_rate, purge_rate(model, md["tiers"]))
             tier = md["tiers"][0]
             # The mode's default layer, or this nozzle's thickest below it.
             default = min(md["default_layer"],
@@ -3273,6 +3396,15 @@ def main():
     print("  applied upstream Orca nozzle temperatures and flow caps to %d Brass/Steel presets"
           % done["nozzle"])
     print("  applied machine modes: %d keys (%s)" % (done["modes"], ", ".join(sorted(modes(model))) or "none"))
+    nfl, flrep = done["first_layer"]
+    capped = collections.defaultdict(set)
+    for r in flrep:
+        if r[5] < 1:
+            m = re.search(r"(\d\.\d+)n - [\d.]+mm \((\w+)\)", r[0])
+            capped[mode_of(model, m.group(2))[0] or "standard"].add(float(m.group(1)))
+    print("  applied first-layer model: %d keys; flow-capped: %s" % (nfl, "; ".join(
+        "%s %s" % (k, ", ".join("%g" % x for x in sorted(v))) for k, v in sorted(capped.items()))
+        or "nowhere"))
     np_ = emit_physical_printers(model, ss)
     print("  emitted %d physical printers" % np_)
 

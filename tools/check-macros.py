@@ -296,6 +296,16 @@ def check(path):
                 ("cold-contact", Mock(HEAT="0"), "HEAT=0", {}, {}),
                 ("dry", Mock(DRY="1"), "DRY=1", {}, {}),
             ]
+        elif s == "gcode_macro PURGE_LINE":
+            # RATE, the first layer's wall rate, runs the purge; VOL_MAX caps it.
+            purge = dict(FIL_D="1.75", NOZZLE="0.4", CLEAR="4", CORNER="1", S="40")
+            scenarios = [
+                ("", params, "S40", {}, {}),
+                ("rate", Mock(VOL_MAX="21", RATE="4.6", **purge), "RATE=4.6", {}, {}),
+                ("rate-over-vol-max", Mock(VOL_MAX="3.2", RATE="4.6", **purge),
+                 "RATE=4.6 VOL_MAX=3.2", {}, {}),
+                ("no-rate", Mock(VOL_MAX="21", **purge), "", {}, {}),
+            ]
         elif s == "gcode_macro _CHAMBER_ORBIT_SWEEP":
             scenarios = [("default", Mock(CYCLES="1"), "CYCLES=1", {}, {})]
         elif s == "gcode_macro _BRUSH_MARK_DONE":
@@ -1636,6 +1646,9 @@ def check(path):
                            " measured with the 1.3.7 tare-tap, and the eddy path is"
                            " unmeasured. Nothing applied.")
         expect = {
+            ("gcode_macro PURGE_LINE", "rate"): ["rate=4.6 ", "ring speed=10.27 "],
+            ("gcode_macro PURGE_LINE", "rate-over-vol-max"): "rate=3.2 ",
+            ("gcode_macro PURGE_LINE", "no-rate"): ["rate=21.0 ", "ring speed=25.0 "],
             ("gcode_macro START_PRINT", "pack-job"):
                 "SET_GCODE_VARIABLE MACRO=_BRUSH VARIABLE=repay_at_heat VALUE=0",
             ("gcode_macro START_PRINT", "other-job"):

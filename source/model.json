@@ -231,7 +231,7 @@
     "Filament volumetric caps, per-tier speed ceilings and the (process, filament-assumption) pairing are deliberately NOT modelled yet. Recorded in docs/STATUS.md: both published anchors already ask for speeds their own filament forbids (stock 350/400/500 against a 262 mm/s ceiling; speedBenchy 500 against 400). Revisit before publishing any tier that advertises a speed."
   ],
   "speed_model": {
-    "_why": "Every tier speed is a ratio of one number per tier, so the ramp is driven by `base_speed` alone and cannot go backwards or drift out of proportion. The ratios were derived from the existing Fine/Optimal/Draft bases, which already agreed to within rounding: perimeter 45/66, 52/76, 69/100 = 68%; gap 59%; bridge 50%; first layer 10.5%. Standard disagreed on every row and is corrected.",
+    "_why": "Every tier speed is a ratio of one number per tier, so the ramp is driven by `base_speed` alone and cannot go backwards or drift out of proportion. The ratios were derived from the existing Fine/Optimal/Draft bases, which already agreed to within rounding: perimeter 45/66, 52/76, 69/100 = 68%; gap 59%; bridge 50%. Standard disagreed on every row and is corrected. The first layer was a 10.5% multiplier here until 2026-12-26; it is now its own model, first_layer below.",
     "_reference_chain": "SuperSlicer resolves these against each other, not all against base_speed: external is a % of perimeter, solid a % of infill, top a % of solid. See PCT_REFERENCE in tools/generate.py.",
     "base_speed": {
       "Fine": 66,
@@ -246,8 +246,7 @@
       "infill_speed": "100%",
       "solid_infill_speed": "68%",
       "gap_fill_speed": "59%",
-      "bridge_speed": "50%",
-      "first_layer_speed": "10.5%"
+      "bridge_speed": "50%"
     },
     "ratios_of_other": {
       "external_perimeter_speed": "83%",
@@ -261,6 +260,24 @@
     "_answer": "We are not the first: PrusaSlicer models exactly this split and has since long before us. Print settings -> Speed -> Max volumetric speed is documented as the hotend's capability; Filament settings -> Advanced -> Max volumetric speed is the material's; the lower of the two wins, and 0 disables that one. So the tidy separation exists.",
     "_the_real_untidiness": "The machine limit lives in the PROCESS profile, not the printer profile. That is genuinely misplaced -- it must be repeated in every process, and setting it to 0 to 'not bother' silently disables the machine ceiling. Tom's Print Garden's bundle has max_volumetric_speed = 0 in its only process, which is also what produced the F0 start-gcode bug sebastianha traced. Orca is worse: no process-level field at all.",
     "_consequence_for_draft": "Standard does NOT need hand-capping. The clamp is applied per feature by the slicer: features already under the ceiling are untouched, and only those exceeding it are slowed. So authoring Standard at stock's speeds with an honest volumetric pair produces exactly the requested behaviour -- the fastest extrusion type lands on the ceiling, everything else keeps its proportion. tomb16_ (Discord, 2024-10-21): 'Orca is smart enough to not exceed the flow rate so it will cap the speed... No problems are caused by hitting this limit.'"
+  },
+  "first_layer": {
+    "_why": "The first layer is set as volumetric rates, not as a share of the tier's speeds (operator, 2026-12-26). The 10.5% multiplier it replaces scaled each feature's own speed, so the first layer followed the flow model down: 13.8 mm/s on the 0.4's outer wall and 1.1 on the 1.4's. A first-layer patch test in ABS at 271 C showed no gaps, curl or release difference from 1.5 to 14 mm3/s, so the first layer is not melt-limited at these rates and is chosen on adhesion and motion.",
+    "wall_flow": 4.6,
+    "_wall_flow_why": "mm3/s for walls, brim and skirt on the reference bead. The value most vendors ship for a 0.4 first layer (Bambu, Qidi, Voron, Elegoo).",
+    "infill_flow": 9.6,
+    "_infill_flow_why": "mm3/s for first-layer infill on the reference bead, about twice the walls, as those vendors run it.",
+    "width": "125%",
+    "_width_why": "First-layer line width as a share of the nozzle (operator, 2026-12-26: 0.50 x 0.25 on the 0.4, then 125% for every nozzle). It was 105%. A wider bead at the same height spreads further and grips more; at the same flow it runs slower, so first-layer time does not change.",
+    "reference_bead": {
+      "nozzle": 0.4,
+      "width": 0.5,
+      "height": 0.25
+    },
+    "_reference_bead_why": "The rates are the 0.4's, on its first-layer bead: 4.6 and 9.6 mm3/s over 0.1116 mm2 are 41.2 and 86.0 mm/s.",
+    "_scaling": "Every preset runs the reference bead's speeds on its own first-layer bead, so the flow grows with the bead section (about nozzle squared) and the 0.8-1.4 stop crawling. Where the infill flow would pass the tier's reference_flow (flow_model; 21 for every standard tier, the Precision mode's 2 scaled with the bore), walls and infill are scaled down together so their ratio holds, as the flow model does for the other features. Then each is capped at the preset's own speed for the same feature (walls at its outer and inner walls, infill at its solid infill), so no first-layer feature runs faster than on any other layer; SuperSlicer reads absolute first-layer speeds as maxima and would apply that cap itself, so the cap also keeps the four dialects identical. It binds on the 0.5 Strength's infill and from the 0.6 up. Fine and Optimal are not held to their flow_utilisation: utilisation is a surface-quality choice and the first layer is chosen on adhesion. The slicers' filament max_volumetric_speed still caps a slower filament at slice time.",
+    "_purge": "PURGE_LINE runs at the first layer's wall rate (RATE in the start G-code), capped by the filament's VOL_MAX. RATE is the wall rate scaled by nozzle area and capped the same way as the walls, so it matches the walls from the 0.4 up. The ring is per printer, not per tier: on the 1.0's Fine and Strength, whose own outer walls are slower, the first-layer walls run under it (9.2 and 8.6 against 10.1 mm3/s). The 0.2-0.3 run their first layer at 80% of the bore, not 62.5%, and their ring runs about 20% under their walls.",
+    "_acceleration": "Not decided. first_layer_acceleration stays as the accel model sets it; the corner test of 2026-12-26 ran 1000."
   },
   "flow_model": {
     "_why": "A tier's speeds cannot be a single set of numbers, because volumetric demand is speed x line width x layer height and both width and layer scale with nozzle. At one infill speed the demand runs 7.9 mm3/s on a 0.2 nozzle and 157 on a 1.0. So the TIER carries ratios and each PRESET carries a default_speed derived from its own geometry.",

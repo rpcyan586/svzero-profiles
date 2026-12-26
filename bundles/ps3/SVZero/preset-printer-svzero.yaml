@@ -329,8 +329,9 @@ variants:
 
       M109 S[first_layer_temperature]
 
-      PURGE_LINE VOL_MAX=[filament_max_volumetric_speed] FIL_D=[filament_diameter] NOZZLE=[nozzle_diameter]
-      CLEAR={skirt_distance + skirts * first_layer_extrusion_width[initial_tool] + 2}
+      PURGE_LINE RATE={min(4.6 * (nozzle_diameter[0] / 0.4) * (nozzle_diameter[0] / 0.4), 21 * 4.6 / 9.6)}
+      VOL_MAX=[filament_max_volumetric_speed] FIL_D=[filament_diameter] NOZZLE=[nozzle_diameter] CLEAR={skirt_distance
+      + skirts * first_layer_extrusion_width[initial_tool] + 2}
 
       SET_PRINT_STATS_INFO TOTAL_LAYER={total_layer_count}'
     printer_model: SV Zero
@@ -609,7 +610,8 @@ variants:
 
       M109 S[first_layer_temperature]
 
-      PURGE_LINE VOL_MAX=[filament_max_volumetric_speed] FIL_D=[filament_diameter] NOZZLE=[nozzle_diameter]
+      PURGE_LINE RATE={min(4.6 * (nozzle_diameter[0] / 0.4) * (nozzle_diameter[0] / 0.4), 2 * (nozzle_diameter[0]
+      / 0.4) * 4.6 / 9.6)} VOL_MAX=[filament_max_volumetric_speed] FIL_D=[filament_diameter] NOZZLE=[nozzle_diameter]
       CLEAR={skirt_distance + skirts * first_layer_extrusion_width[initial_tool] + 2}
 
       SET_PRINT_STATS_INFO TOTAL_LAYER={total_layer_count}'
