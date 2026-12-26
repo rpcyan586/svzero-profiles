@@ -163,7 +163,7 @@ variants:
 
       ;  pack, in nozzle_brush.cfg''s _BRUSH_CLEAN_TEMPS. Same division as
 
-      ;  COOLDOWN_ARM below. Provenance for the curve is
+      ;  COOLDOWN_ARM after START_PRINT. Provenance for the curve is
 
       ;  source/filament-clean-temp.json.
 
@@ -174,24 +174,6 @@ variants:
       SET_CLEAN_TEMP MATERIAL=[filament_type]
 
       ;<<<CLEAN_TEMP
-
-      ;>>>COOLDOWN generated from source/filament-cooldown.json -- do not hand-edit
-
-      ;  Names the material; the RATES live in cooldown.cfg''s
-
-      ;  _COOLDOWN_MATERIALS, so one table serves every slicer and the spool
-
-      ;  can name the material when no slicer does. Pass FINAL, CHAMBER_RATE
-
-      ;  or BED_RATE here only to OVERRIDE the table for an experiment.
-
-      ;  Omitting this block is safe: END_PRINT then asks spool_guard what is
-
-      ;  loaded, and falls back to the default row if nothing knows.
-
-      COOLDOWN_ARM MATERIAL=[filament_type]
-
-      ;<<<COOLDOWN
 
       ;---Skew compensation. Left ENABLED and UNSET on purpose. SKEW_PROFILE
 
@@ -290,6 +272,26 @@ variants:
       {elsif notes=~/.*SVZERO_Z_CURRENT=1[.]2A.*/}SVZERO_Z_CURRENT CURRENT=1.2{endif}
 
       ;<<<Z_CURRENT
+
+      ;>>>COOLDOWN generated from source/filament-cooldown.json -- do not hand-edit
+
+      ;  Names the material; the RATES live in cooldown.cfg''s
+
+      ;  _COOLDOWN_MATERIALS, so one table serves every slicer and the spool
+
+      ;  can name the material when no slicer does. Pass FINAL, CHAMBER_RATE
+
+      ;  or BED_RATE here only to OVERRIDE the table for an experiment.
+
+      ;  After START_PRINT, whose COOLDOWN_ABORT clears any earlier arm.
+
+      ;  Omitting this block is safe: END_PRINT then asks spool_guard what is
+
+      ;  loaded, and falls back to the default row if nothing knows.
+
+      COOLDOWN_ARM MATERIAL=[filament_type]
+
+      ;<<<COOLDOWN
 
       ;  SVZERO_NOZZLE_GROWTH offsets Z for the nozzle being hotter at the first
 
@@ -443,7 +445,7 @@ variants:
 
       ;  pack, in nozzle_brush.cfg''s _BRUSH_CLEAN_TEMPS. Same division as
 
-      ;  COOLDOWN_ARM below. Provenance for the curve is
+      ;  COOLDOWN_ARM after START_PRINT. Provenance for the curve is
 
       ;  source/filament-clean-temp.json.
 
@@ -454,24 +456,6 @@ variants:
       SET_CLEAN_TEMP MATERIAL=[filament_type]
 
       ;<<<CLEAN_TEMP
-
-      ;>>>COOLDOWN generated from source/filament-cooldown.json -- do not hand-edit
-
-      ;  Names the material; the RATES live in cooldown.cfg''s
-
-      ;  _COOLDOWN_MATERIALS, so one table serves every slicer and the spool
-
-      ;  can name the material when no slicer does. Pass FINAL, CHAMBER_RATE
-
-      ;  or BED_RATE here only to OVERRIDE the table for an experiment.
-
-      ;  Omitting this block is safe: END_PRINT then asks spool_guard what is
-
-      ;  loaded, and falls back to the default row if nothing knows.
-
-      COOLDOWN_ARM MATERIAL=[filament_type]
-
-      ;<<<COOLDOWN
 
       ;---Skew compensation. Left ENABLED and UNSET on purpose. SKEW_PROFILE
 
@@ -570,6 +554,26 @@ variants:
       {elsif notes=~/.*SVZERO_Z_CURRENT=1[.]2A.*/}SVZERO_Z_CURRENT CURRENT=1.2{endif}
 
       ;<<<Z_CURRENT
+
+      ;>>>COOLDOWN generated from source/filament-cooldown.json -- do not hand-edit
+
+      ;  Names the material; the RATES live in cooldown.cfg''s
+
+      ;  _COOLDOWN_MATERIALS, so one table serves every slicer and the spool
+
+      ;  can name the material when no slicer does. Pass FINAL, CHAMBER_RATE
+
+      ;  or BED_RATE here only to OVERRIDE the table for an experiment.
+
+      ;  After START_PRINT, whose COOLDOWN_ABORT clears any earlier arm.
+
+      ;  Omitting this block is safe: END_PRINT then asks spool_guard what is
+
+      ;  loaded, and falls back to the default row if nothing knows.
+
+      COOLDOWN_ARM MATERIAL=[filament_type]
+
+      ;<<<COOLDOWN
 
       ;  SVZERO_NOZZLE_GROWTH offsets Z for the nozzle being hotter at the first
 

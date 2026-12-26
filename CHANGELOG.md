@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Fixed: the cooldown policy is armed after `START_PRINT`
+
+- **`COOLDOWN_ARM` now follows the `START_PRINT` line** in OrcaSlicer,
+  PrusaSlicer 2 and 3, and SuperSlicer, after the current blocks and before
+  `SVZERO_NOZZLE_GROWTH`.
+- **Why:** `START_PRINT` kills a cooldown ramp the previous job may still be
+  running (`COOLDOWN_ABORT`, from `_CHAMBER_AUTOSTART`). With no ramp running,
+  that also cleared the policy just armed. The start G-code armed it before
+  `START_PRINT`, so every print lost it:
+  - the material came back only through the spool lookup, so without a spool
+    record the descent used the generic default row;
+  - an explicit `BED_RATE`, `CHAMBER_RATE` or `FINAL` never reached
+    `END_PRINT`. A test armed at 1 °C/min descended at the default 2.
+- **Re-slice to get it.** G-code sliced with 2.2.1 profiles keeps the old order.
+  Prints that name only the material, with a spool record for it, cool exactly
+  as before.
+- **`tests/test_cooldown_arm.py`** holds every bundle to the new order.
+
 ### Changed: the ZIP's macro folder is `macro-pack/`
 
 - **It was `optional-macros/`.** The name told users the pack could be

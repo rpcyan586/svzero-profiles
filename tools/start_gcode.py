@@ -137,10 +137,6 @@ NOZZLE_GROWTH_COMMENT = "\n".join([
 
 ORCA_START_TAIL = "\n".join([
     "@@CLEAN_TEMP@@",
-    # Consumed by END_PRINT, armed here: the policy has to be in RAM before the
-    # print finishes, and this is where the other generated material lookup
-    # lives. machine_end_gcode stays the bare END_PRINT every bundle ships.
-    "@@COOLDOWN@@",
     # Stock START_PRINT does not guarantee a settled bed before calibration.
     # The public profile must provide that wait even without our replacement.
     # Skipped for an unheated bed, which ORCA_BED_SET already set to 0.
@@ -151,6 +147,14 @@ ORCA_START_TAIL = "\n".join([
     # START_PRINT, so homing and probing keep printer.cfg's current.
     "@@XY_CURRENT@@",
     "@@Z_CURRENT@@",
+    # Consumed by END_PRINT, armed here, AFTER START_PRINT: START_PRINT's
+    # _CHAMBER_AUTOSTART runs COOLDOWN_ABORT to kill the previous job's ramp,
+    # and with no ramp running that also clears any policy armed before it.
+    # Armed earlier, the material survived only through the spool and an
+    # explicit rate never did (Zero2, 2026-12-26). The same place as the
+    # PrusaSlicer and SuperSlicer presets: after the current blocks, before
+    # SVZERO_NOZZLE_GROWTH. machine_end_gcode stays the bare END_PRINT.
+    "@@COOLDOWN@@",
     # Before any move or heat after START_PRINT, with the same placeholder as
     # the M104 below. PrusaSlicer and SuperSlicer carry the same line in
     # source/presets.json; tests/test_nozzle_growth.py holds all of them to it.

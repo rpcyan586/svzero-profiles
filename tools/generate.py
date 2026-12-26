@@ -2588,8 +2588,8 @@ def clean_temp_lines(data):
     degrades and a profile that fails.
 
     The table now lives in nozzle_brush.cfg as _BRUSH_CLEAN_TEMPS, matching what
-    COOLDOWN_ARM already does one block further down: the slicer names the
-    material, the pack owns the policy. One table serves every slicer, the spool
+    COOLDOWN_ARM does after START_PRINT: the slicer names the material, the
+    pack owns the policy. One table serves every slicer, the spool
     can name the material when no slicer does, and the emitted G-code stops
     carrying a copy of a curve that is still only proposed.
 
@@ -2601,13 +2601,30 @@ def clean_temp_lines(data):
         ";>>>CLEAN_TEMP",
         ";  The material is NAMED here; the temperature table lives in the macro",
         ";  pack, in nozzle_brush.cfg's _BRUSH_CLEAN_TEMPS. Same division as",
-        ";  COOLDOWN_ARM below. Provenance for the curve is",
+        ";  COOLDOWN_ARM after START_PRINT. Provenance for the curve is",
         ";  source/filament-clean-temp.json.",
         ";  Safe to omit: without the pack this is an unknown command and only",
         ";  warns, and CLEAN_NOZZLE falls back to _BRUSH.retract_temp.",
         "SET_CLEAN_TEMP MATERIAL=[filament_type]",
         ";<<<CLEAN_TEMP",
     ]
+
+def place_cooldown(g, block, nl, name):
+    """`g` with the cooldown block right after its START_PRINT line.
+
+    Any block already present is removed first, wherever it sits, so a start
+    G-code generated before 2026-12-26 (block next to CLEAN_TEMP) is moved, not
+    duplicated. `nl` is the newline as stored: an escaped "\\n" in the INI
+    presets. The START_PRINT line is matched whole, not a comment that merely
+    mentions it, the same rule as the SCV block.
+    """
+    g = re.sub(r";>>>COOLDOWN.*?;<<<COOLDOWN(?:%s)?" % re.escape(nl), "", g, flags=re.S)
+    lines = g.split(nl)
+    if "START_PRINT" not in lines:
+        raise SystemExit("%s: no START_PRINT line to follow with the cooldown block" % name)
+    at = lines.index("START_PRINT") + 1
+    return nl.join(lines[:at] + [block] + lines[at:])
+
 
 def cooldown_lines(data):
     """Post-print cooldown policy, as start-G-code lines.
@@ -2625,8 +2642,17 @@ def cooldown_lines(data):
     debt closing through CLEAN_NOZZLE with no slicer in the loop.
 
     Emitted into the START G-code, not the end G-code, even though END_PRINT is
-    what consumes it: the policy has to be in RAM before the print finishes, and
-    the start block is where the other generated material lookup already lives.
+    what consumes it: the policy has to be in RAM before the print finishes.
+
+    AFTER THE START_PRINT LINE, never before it. START_PRINT runs
+    _CHAMBER_AUTOSTART, which runs COOLDOWN_ABORT to kill a ramp the previous
+    job may still be walking -- and with no ramp running, COOLDOWN_ABORT clears
+    the policy too. An arm emitted next to CLEAN_TEMP, as it was until
+    2026-12-26, was erased on every print: the material came back only through
+    the spool lookup, and an explicit BED_RATE, CHAMBER_RATE or FINAL never
+    survived (Zero2's KAMP job armed 1 C/min and descended at 2).
+    place_cooldown() puts it there in every dialect; tests/test_cooldown_arm.py
+    holds every bundle to it.
 
     Omitting the whole block stays supported and safe.
 
@@ -2639,6 +2665,7 @@ def cooldown_lines(data):
         ";  _COOLDOWN_MATERIALS, so one table serves every slicer and the spool",
         ";  can name the material when no slicer does. Pass FINAL, CHAMBER_RATE",
         ";  or BED_RATE here only to OVERRIDE the table for an experiment.",
+        ";  After START_PRINT, whose COOLDOWN_ABORT clears any earlier arm.",
         ";  Omitting this block is safe: END_PRINT then asks spool_guard what is",
         ";  loaded, and falls back to the default row if nothing knows.",
         "COOLDOWN_ARM MATERIAL=[filament_type]",
@@ -3226,20 +3253,17 @@ def main():
     print("clean-temp block injected into %d start_gcode blocks" % n_ct)
 
     # Same treatment for the cooldown policy: one source table, injected rather
-    # than hand-copied. It goes immediately after the clean-temp block so the
-    # two generated material lookups stay adjacent in the emitted start G-code.
+    # than hand-copied. It goes immediately after the START_PRINT line, whose
+    # COOLDOWN_ABORT would erase it anywhere earlier (cooldown_lines).
     cl = "\\n".join(cooldown_lines(load("filament-cooldown.json")))
     n_cd = 0
     for sec in ss:
         g = ss[sec].get("start_gcode")
         if not g or "@@COOLDOWN@@" in g:
             continue
-        if ";>>>COOLDOWN" in g:
-            new = re.sub(r";>>>COOLDOWN.*?;<<<COOLDOWN", lambda m: cl, g)
-        elif ";<<<CLEAN_TEMP" in g:
-            new = g.replace(";<<<CLEAN_TEMP", ";<<<CLEAN_TEMP\\n" + cl, 1)
-        else:
+        if ";>>>COOLDOWN" not in g and ";<<<CLEAN_TEMP" not in g:
             continue
+        new = place_cooldown(g, cl, "\\n", sec)
         if new != g:
             ss[sec]["start_gcode"] = new
             n_cd += 1
