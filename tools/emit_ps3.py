@@ -219,12 +219,24 @@ def convert(defn, key, text):
     return None, "unhandled type %s" % t
 
 
+# `[name]` placeholders PS3 can't resolve, and the name that gives the same
+# value there. PS3 consumes first_layer_speed into the per-feature first-layer
+# speeds and exposes only those: [first_layer_speed] fails the export
+# ("Placeholder parser substitution failed"), in every spelling, while
+# [first_layer_perimeter_speed] gives the resolved first-layer wall speed
+# (41.2 on the 0.4 Standard; 3.0.0-beta1, measured 2026-12-26).
+PLACEHOLDER_RENAMES = {"[first_layer_speed]": "[first_layer_perimeter_speed]"}
+
+
 def ps3_gcode(text, schema):
     """Index every tool-overridable print option inside a {} expression.
 
-    `[name]` placeholders are left alone: PS3 still resolves those. Only the
-    expression language sees the per-tool vector.
+    `[name]` placeholders are left alone, PS3 still resolves those, except the
+    few in PLACEHOLDER_RENAMES it doesn't expose. Only the expression language
+    sees the per-tool vector.
     """
+    for old, new in PLACEHOLDER_RENAMES.items():
+        text = text.replace(old, new)
     if not schema.tool_vectors:
         return text
 

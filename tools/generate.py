@@ -251,6 +251,16 @@ def inject_chamber(secs, target):
 
 # The purge clearance's line width, as the master writes it.
 PS_CLEAR_WIDTH = "skirts * first_layer_extrusion_width"
+# PURGE_LINE's first-layer speed in PrusaSlicer 2's start G-code. PS3 resolves
+# no spelling of first_layer_speed in custom G-code (it consumes it into the
+# per-feature first-layer speeds), and it keeps a migrated 2.x project's
+# G-code as it is, so [first_layer_speed] failed that project's export
+# (3.0.0-beta1, 2026-12-26). first_layer_speed_over_raft resolves in 2.9 and
+# in a migrated project, and apply_first_layer writes it equal to the
+# first-layer wall speed. A hand edit to first_layer_speed alone no longer
+# moves the ring in PS2. emit_ps3 maps the master's [first_layer_speed] to
+# [first_layer_perimeter_speed], which PS3 resolves from first_layer_speed.
+PS2_FL_SPEED = ("FL_SPEED=[first_layer_speed]", "FL_SPEED=[first_layer_speed_over_raft]")
 
 
 def ps_dialect(secs, ps3=False):
@@ -271,6 +281,8 @@ def ps_dialect(secs, ps3=False):
     nozzle_diameter, which is a vector in both. A first-layer width edited by
     hand no longer moves the clearance, which keeps its 2 mm margin. `ps3`
     leaves the master's width for emit_ps3, which indexes it exactly.
+    PURGE_LINE's FL_SPEED is read through first_layer_speed_over_raft for the
+    same reason (PS2_FL_SPEED).
     """
     inject_chamber(secs, "ps")
     if ps3:
@@ -284,7 +296,11 @@ def ps_dialect(secs, ps3=False):
     for kv in secs.values():
         g = kv.get("start_gcode")
         if g and PS_CLEAR_WIDTH in g:
-            kv["start_gcode"] = g.replace(PS_CLEAR_WIDTH, width)
+            g = g.replace(PS_CLEAR_WIDTH, width)
+        if g and PS2_FL_SPEED[0] in g:
+            g = g.replace(*PS2_FL_SPEED)
+        if g:
+            kv["start_gcode"] = g
 
 
 def strip_hidden(model, secs):
@@ -938,6 +954,17 @@ def tier_ceiling(model, tier):
     return max(v for k, v in targets.items() if not k.startswith("_"))
 
 
+def first_layer_acceleration(am, targets):
+    """A tier's first-layer acceleration under accel_model first_layer_rule.
+
+    In proportion to the tier's outer wall (the rule's `of`), anchored on the
+    anchor tier's value: Standard's 1000 over its 2875 outer wall.
+    """
+    rule = am["first_layer_rule"]
+    anchor = am["tiers"][rule["anchor_tier"]]
+    return int(round(rule["anchor"] * targets[rule["of"]] / float(anchor[rule["of"]])))
+
+
 def apply_accel_model(model, ss):
     """Write each tier's acceleration targets into its base, SuperSlicer-style.
 
@@ -950,6 +977,7 @@ def apply_accel_model(model, ss):
     am = model.get("accel_model")
     if not am:
         return 0
+    rule = am.get("first_layer_rule")
     feats = am["features"]
     key_of = {k: v for k, v in feats.items()}
     feat_of = {v: k for k, v in feats.items()}
@@ -960,6 +988,8 @@ def apply_accel_model(model, ss):
         sec = ss.get("print:*SV Zero - %s*" % tier)
         if sec is None:
             continue
+        if rule and "first_layer" not in targets:
+            targets = dict(targets, first_layer=first_layer_acceleration(am, targets))
         want = {}
         for feat, value in targets.items():
             if feat.startswith("_"):
@@ -1281,15 +1311,18 @@ def tier_flow(model, tier, nozzle):
 def first_layer_speeds(model, tier, nozzle, width, height):
     """(wall, infill, scale) in mm/s for a first-layer bead of width x height.
 
-    The reference bead's speeds (model.json first_layer), scaled down together
-    where the infill flow on this bead would pass the tier's reference_flow, so
+    The reference bead's speeds (model.json first_layer), times the tier's
+    flow_utilisation over the anchor tier's, then scaled down together where
+    the infill flow on this bead would pass the tier's reference_flow, so
     walls and infill keep their ratio. None for a tier without a reference_flow.
     apply_first_layer then caps each at the preset's own feature speed.
     """
     fl = model["first_layer"]
     rb = fl["reference_bead"]
     a_ref = bead_section(rb["width"], rb["height"])
-    wall, infill = fl["wall_flow"] / a_ref, fl["infill_flow"] / a_ref
+    util = model["flow_model"].get("flow_utilisation", {})
+    share = util.get(tier, 1.0) / util.get(fl.get("anchor_tier"), 1.0)
+    wall, infill = share * fl["wall_flow"] / a_ref, share * fl["infill_flow"] / a_ref
     budget = tier_flow(model, tier, nozzle)
     if budget is None:
         return None
@@ -1297,41 +1330,8 @@ def first_layer_speeds(model, tier, nozzle, width, height):
     return wall * scale, infill * scale, scale
 
 
-def standard_tiers(model):
-    """Tiers a standard printer runs: those with a reference_flow and no mode."""
-    return [t for t, v in model["flow_model"]["reference_flow"].items()
-            if isinstance(v, (int, float)) and not mode_of(model, t)[1]]
-
-
-def purge_rate(model, tiers):
-    """PURGE_LINE's RATE for a printer whose presets are `tiers`, as a G-code expression.
-
-    The first layer's wall rate on this nozzle: the reference wall flow scaled
-    by nozzle area, under the same cap first_layer_speeds puts on the walls.
-    The printer's start G-code cannot read the print preset's first-layer speed:
-    PrusaSlicer 3 opens a 2.x project with first_layer_speed and
-    first_layer_height as per-tool vectors, which 2.9 refuses to index (see
-    ps_dialect). nozzle_diameter is a vector in both, so the rate is written
-    through it. The tiers of one printer must share a reference_flow.
-    """
-    fl, fm = model["first_layer"], model["flow_model"]
-    rb = fl["reference_bead"]
-    flows = {fm["reference_flow"][t] for t in tiers}
-    refs = {(mode_of(model, t)[1] or {}).get("flow_reference_nozzle") for t in tiers}
-    if len(flows) != 1 or len(refs) != 1:
-        raise SystemExit("purge_rate: tiers %s do not share one reference_flow" % sorted(tiers))
-    flow, ref = flows.pop(), refs.pop()
-    d = "(nozzle_diameter[0] / %g)" % rb["nozzle"]
-    budget = "%g * (nozzle_diameter[0] / %s)" % (flow, ref) if ref else "%g" % flow
-    return "{min(%g * %s * %s, %s * %g / %g)}" % (
-        fl["wall_flow"], d, d, budget, fl["wall_flow"], fl["infill_flow"])
-
-
-PURGE_RATE_SLOT = "@@PURGE_RATE@@"
-
-
 def apply_first_layer(model, ss):
-    """First-layer width and speeds from model.json first_layer, and PURGE_LINE's RATE.
+    """First-layer width and speeds from model.json first_layer.
 
     Every concrete preset gets absolute first_layer_speed (walls, brim, skirt)
     and first_layer_infill_speed from its own first-layer bead, and brim_speed
@@ -1340,8 +1340,8 @@ def apply_first_layer(model, ss):
     every first-layer move but infill and first_layer_infill_speed to the solid
     infill, SuperSlicer applies both as maxima, Orca maps them to
     initial_layer_speed and initial_layer_infill_speed, and PrusaSlicer 3 renames
-    the infill key (emit_ps3 RENAMES). Runs after apply_modes, which copies the
-    standard start G-code into each mode printer.
+    the infill key (emit_ps3 RENAMES). PURGE_LINE reads the same three values
+    from the start G-code (FL_SPEED, FL_W, FL_H) and runs at their wall rate.
     """
     fl = model.get("first_layer")
     if not fl:
@@ -1377,30 +1377,17 @@ def apply_first_layer(model, ss):
         # first_layer_speed already caps; the keymap carries it to Orca's
         # skirt_speed, which nothing caps and which defaults to 50 mm/s.
         # PrusaSlicer has no such key and lays both at first_layer_speed.
+        # first_layer_speed_over_raft carries the wall speed to PURGE_LINE in
+        # PrusaSlicer 2's start G-code (ps_dialect, PS2_FL_SPEED); it is also
+        # a sane speed for a first layer laid on a raft.
         for key, value in (("first_layer_speed", wall), ("first_layer_infill_speed", infill),
-                           ("brim_speed", wall)):
+                           ("brim_speed", wall), ("first_layer_speed_over_raft", wall)):
             value = computed_motion(value)
             if kv.get(key) != value:
                 kv[key] = value
                 changed += 1
         area = bead_section(width, height)
         report.append((name, wall, infill, wall * area, infill * area, scale))
-    mode_printers = {"printer:" + md["printer"] % noz: md["tiers"]
-                     for md in modes(model).values() for noz in md["nozzles"]}
-    for name, kv in ss.items():
-        g = kv.get("start_gcode")
-        if not name.startswith("printer:") or not g or PURGE_RATE_SLOT not in g:
-            continue
-        kv["start_gcode"] = g.replace(
-            PURGE_RATE_SLOT, purge_rate(model, mode_printers.get(name) or standard_tiers(model)))
-        changed += 1
-    # A mode printer derived a second time copies the standard rate, not the slot.
-    std = purge_rate(model, standard_tiers(model))
-    for name, tiers in mode_printers.items():
-        g = (ss.get(name) or {}).get("start_gcode", "")
-        if std in g:
-            ss[name]["start_gcode"] = g.replace(std, purge_rate(model, tiers))
-            changed += 1
     return changed, report
 
 
@@ -3148,8 +3135,7 @@ def emit_orca_vendor(model, ss, out_dir):
                 tail = "\n" + after.split(ORCA_PURGE_END, 1)[1].lstrip("\n")
             preamble = ORCA_START_PREAMBLE.replace(
                 "@@CLEAN_TEMP@@", "\n".join(clean_temp_lines(load("filament-clean-temp.json")))).replace(
-                "@@COOLDOWN@@", "\n".join(cooldown_lines(load("filament-cooldown.json")))).replace(
-                PURGE_RATE_SLOT, purge_rate(model, standard_tiers(model)))
+                "@@COOLDOWN@@", "\n".join(cooldown_lines(load("filament-cooldown.json"))))
             for slot, block in orca_current_blocks(model).items():
                 preamble = preamble.replace(slot, block)
             m["machine_start_gcode"] = preamble + tail
@@ -3165,8 +3151,7 @@ def emit_orca_vendor(model, ss, out_dir):
                 tail = "\n"
             preamble = ORCA_START_PREAMBLE.replace(
                 "@@CLEAN_TEMP@@", "\n".join(clean_temp_lines(load("filament-clean-temp.json")))).replace(
-                "@@COOLDOWN@@", "\n".join(cooldown_lines(load("filament-cooldown.json")))).replace(
-                PURGE_RATE_SLOT, purge_rate(model, standard_tiers(model)))
+                "@@COOLDOWN@@", "\n".join(cooldown_lines(load("filament-cooldown.json"))))
             for slot, block in orca_current_blocks(model).items():
                 preamble = preamble.replace(slot, block)
             m["machine_start_gcode"] = preamble + tail
@@ -3251,11 +3236,6 @@ def emit_orca_vendor(model, ss, out_dir):
             if g.count("MODE=standard") != 1:
                 raise SystemExit("%s: expected one MODE=standard in the Orca start G-code" % m["name"])
             m["machine_start_gcode"] = g.replace("MODE=standard", "MODE=%s" % mode_name)
-            std_rate = purge_rate(model, standard_tiers(model))
-            if m["machine_start_gcode"].count(std_rate) != 1:
-                raise SystemExit("%s: expected one PURGE_LINE RATE in the Orca start G-code" % m["name"])
-            m["machine_start_gcode"] = m["machine_start_gcode"].replace(
-                std_rate, purge_rate(model, md["tiers"]))
             tier = md["tiers"][0]
             # The mode's default layer, or this nozzle's thickest below it.
             default = min(md["default_layer"],

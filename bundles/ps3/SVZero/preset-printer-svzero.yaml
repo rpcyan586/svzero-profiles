@@ -327,9 +327,13 @@ variants:
 
       ;  See notes/kb/purge-lines.md.
 
+      ;  FL_SPEED, FL_W and FL_H are the first layer''s speed, width and height:
+
+      ;  the ring runs at their wall rate, under VOL_MAX.
+
       M109 S[first_layer_temperature]
 
-      PURGE_LINE RATE={min(4.6 * (nozzle_diameter[0] / 0.4) * (nozzle_diameter[0] / 0.4), 21 * 4.6 / 9.6)}
+      PURGE_LINE FL_SPEED=[first_layer_perimeter_speed] FL_W=[first_layer_extrusion_width] FL_H=[first_layer_height]
       VOL_MAX=[filament_max_volumetric_speed] FIL_D=[filament_diameter] NOZZLE=[nozzle_diameter] CLEAR={skirt_distance
       + skirts * first_layer_extrusion_width[initial_tool] + 2}
 
@@ -608,11 +612,15 @@ variants:
 
       ;  See notes/kb/purge-lines.md.
 
+      ;  FL_SPEED, FL_W and FL_H are the first layer''s speed, width and height:
+
+      ;  the ring runs at their wall rate, under VOL_MAX.
+
       M109 S[first_layer_temperature]
 
-      PURGE_LINE RATE={min(4.6 * (nozzle_diameter[0] / 0.4) * (nozzle_diameter[0] / 0.4), 2 * (nozzle_diameter[0]
-      / 0.4) * 4.6 / 9.6)} VOL_MAX=[filament_max_volumetric_speed] FIL_D=[filament_diameter] NOZZLE=[nozzle_diameter]
-      CLEAR={skirt_distance + skirts * first_layer_extrusion_width[initial_tool] + 2}
+      PURGE_LINE FL_SPEED=[first_layer_perimeter_speed] FL_W=[first_layer_extrusion_width] FL_H=[first_layer_height]
+      VOL_MAX=[filament_max_volumetric_speed] FIL_D=[filament_diameter] NOZZLE=[nozzle_diameter] CLEAR={skirt_distance
+      + skirts * first_layer_extrusion_width[initial_tool] + 2}
 
       SET_PRINT_STATS_INFO TOTAL_LAYER={total_layer_count}'
     printer_model: SV Zero Precision

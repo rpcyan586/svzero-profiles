@@ -10,9 +10,14 @@
   the 1.4's.
 - **The first-layer line is 125% of the nozzle, up from 105%.** It's
   0.50 × 0.25 mm on the 0.4, with the height unchanged.
-- **On the 0.4** the first layer runs walls at 41.2 mm/s and infill at
-  86.0 mm/s in every tier but Precision. In ABS at 271 °C a patch test showed
-  no gaps, curl or change in release anywhere from 1.5 to 14 mm³/s.
+- **On the 0.4 Standard** the first layer runs walls at 41.2 mm/s and infill
+  at 86.0 mm/s. In ABS at 271 °C a patch test showed no gaps, curl or change
+  in release anywhere from 1.5 to 14 mm³/s, and sharp-cornered ABS parts with
+  no brim didn't lift.
+- **The other tiers keep their proportion.** Their rates scale by the same
+  share of flow each tier uses for its other features: Fine 0.5, Optimal and
+  Strength 0.7, Draft 1.0. On the 0.4 that's walls at 20.6 mm/s on Fine,
+  28.9 on Optimal and 41.2 on Draft. Precision stays under its own 2 mm³/s.
 - **Other nozzles get the same speeds on their own line**, so the flow grows
   with the nozzle. Two caps apply:
   - the tier's reference flow (21 mm³/s; Precision's 2, scaled with the
@@ -27,12 +32,36 @@
   OrcaSlicer's skirt now runs at the first-layer wall speed instead of its
   50 mm/s default.
 - **The purge runs at the first layer's wall rate.** The start G-code passes
-  `RATE` to `PURGE_LINE`: 4.6 mm³/s on the 0.4, scaled by nozzle area and
-  capped like the walls, and never above the filament's maximum. With PLA it
-  ran 11.2 mm³/s, held only by the macro's 25 mm/s ceiling. Update the macro
-  pack with the profiles: an older `PURGE_LINE` ignores `RATE` and purges as
-  before.
-- **First-layer acceleration is unchanged.**
+  the print profile's first-layer speed, width and height to `PURGE_LINE`
+  (`FL_SPEED`, `FL_W`, `FL_H`), which works out the rate and never goes above
+  the filament's maximum. So the ring follows the tier and the nozzle: 4.6
+  mm³/s on the 0.4 Standard, 2.3 on Fine. With PLA it ran 11.2 mm³/s, held
+  only by the macro's 25 mm/s ceiling. Update the macro pack with the
+  profiles: an older `PURGE_LINE` ignores these and purges as before.
+  - PrusaSlicer 2 reads the speed from `first_layer_speed_over_raft`, which
+    the profiles set to the first-layer wall speed. PrusaSlicer 3 can't read
+    `first_layer_speed` in custom G-code, and a 2.x project opened there keeps
+    its G-code, so that's the one both resolve. If you change
+    `first_layer_speed` by hand in PrusaSlicer 2, change that one too.
+- **First-layer acceleration follows each tier's outer wall.** Standard runs
+  1000 mm/s², as tested, and the rest keep the same ratio: Fine 348, Optimal
+  and Strength 907, Draft 4000. They were 261, 261, 288 and 1000, low enough
+  that 86 mm/s took 13 mm to reach on Standard. Precision and the 0.2–0.3
+  keep theirs. Draft's 4000 hasn't been printed.
+
+### Changed: `START_PRINT` meshes the whole bed
+
+- **It meshed only the objects.** Sovol's `BED_MESH_CALIBRATE` asks for an
+  adaptive mesh in every firmware, 1.3.8 to 1.4.7. Past a mesh Klipper holds
+  Z at the nearest edge, and the purge ring, skirt and brim all lie past it.
+  On a plate that falls toward the front right, that laid a ring up to
+  0.13 mm high, with gaps between its rings.
+- **A full-bed scan takes 13 s, against 10 s for a typical part's outline**,
+  at the same point spacing. A partial mesh only skips area.
+- **Set `variable_mesh_area: "adaptive"` in `START_PRINT`** to go back. The
+  full mesh is saved as profile `svzero-print`, so a mesh you saved as
+  `default` isn't overwritten. It calls the base command directly, so
+  1.4.6+'s wrapper no longer re-homes or recalibrates around it.
 
 ### Changed: the ZIP's macro folder is `macro-pack/`
 

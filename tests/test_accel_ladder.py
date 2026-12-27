@@ -12,6 +12,10 @@ those peaks, not read from model.json, so a drifting model fails here:
 - Every tier's peak, travel included, is Precision 2000, Fine 4000, Optimal
   6000, Standard 11500, Draft 40000, on every nozzle.
 - Every feature rises or holds from Fine to Draft, in PrusaSlicer and Orca.
+
+The first-layer acceleration left the scaled sources on 2026-12-26: it follows
+each tier's outer wall (accel_model first_layer_rule, operator: "proportional
+to profile quality"), and tests/test_first_layer.py checks it.
 """
 
 import importlib.util
@@ -82,6 +86,8 @@ class AccelLadderTest(unittest.TestCase):
         ps = self.ps_preset("Standard", "0.20")
         orca = self.orca_preset("Standard", "0.20")
         for key, value in stock.items():
+            if key == "first_layer_acceleration":
+                continue  # first_layer_rule, tests/test_first_layer.py
             with self.subTest(key=key):
                 self.assertAlmostEqual(float(ps[key]), value * k, delta=0.6)
                 self.assertAlmostEqual(float(orca[FEATURES[key]]), value * k, delta=0.6)
@@ -93,9 +99,7 @@ class AccelLadderTest(unittest.TestCase):
         for key, value in CORE_ONE_STRUCTURAL.items():
             with self.subTest(key=key):
                 if key == "first_layer_acceleration":
-                    # Held at Optimal's, so the ladder does not go backwards.
-                    self.assertLessEqual(float(ps[key]), value * k)
-                    continue
+                    continue  # first_layer_rule, tests/test_first_layer.py
                 self.assertAlmostEqual(float(ps[key]), value * k, delta=0.6)
                 self.assertAlmostEqual(float(orca[FEATURES[key]]), value * k, delta=0.6)
 
