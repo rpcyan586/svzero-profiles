@@ -23,7 +23,12 @@ def processes():
 
 
 class CarriedDefaults(unittest.TestCase):
-    EXPECTED = {"bridge_density": "100%"}
+    EXPECTED = {
+        "bridge_density": "100%",
+        "min_width_top_surface": "300%",
+        "infill_wall_overlap": "15%",
+        "infill_anchor": "400%",
+    }
 
     def test_every_orca_process_states_the_chosen_value(self):
         seen = 0
