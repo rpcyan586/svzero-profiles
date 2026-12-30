@@ -111,6 +111,10 @@ by this project.
 | Spoolman helper | Material and remaining-filament check before heating | Check the spool yourself |
 | Fan/camera helpers | Additional telemetry or tuning for separately configured hardware/services | Core profiles do not require them |
 
+**Chamber heaters aren't supported yet.** With the macro pack installed, Sovol's
+heating module stays off unless you turn it on yourself:
+[how to](INSTALL.md#if-you-have-a-chamber-heater).
+
 Copy one generated firmware file from `bundles/klipper/` and add its include;
 the separate source files and build script remain available for development.
 The macro pack needs commissioning, particularly brush clearances. The 1.4.x
