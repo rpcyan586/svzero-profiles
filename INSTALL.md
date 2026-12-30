@@ -184,6 +184,26 @@ contains pad bounds measured on the author's machine; use `_BRUSH_STATUS` and th
 file's documented `_BRUSH_TEACH` / dry-run procedure to check your own machine.
 Adding the pack is not a substitute for checking physical clearances.
 
+### If you have a chamber heater
+
+**The pack doesn't run a chamber heater yet, and with it installed Sovol's
+heating module stays off.** The pack's `M141` and `M191` replace the ones in
+Sovol's `chamber_hot.cfg`: they set the exhaust fan's limit and soak the chamber
+with the bed. Support is planned.
+
+Until then, turn the heater on yourself, from the console or in the slicer's
+start G-code ahead of `M191`:
+
+```
+SET_HEATER_TEMPERATURE HEATER=chamber_heater TARGET=50
+```
+
+Keep the target at least 5 °C below the filament's chamber temperature, or the
+exhaust fan runs against the heater. Cancelling a print turns it off. So does
+the end of a print, up to 10 minutes later when the cooldown ramp begins. Leave
+`[include chamber_hot.cfg]` where Sovol has it, above the pack's include. This
+comes from reading the macros; it hasn't been run on a printer with the module.
+
 ### Native fallback and its limits
 
 Without `[chamber_preheat]`, `M191` parks/stirs and waits for the requested

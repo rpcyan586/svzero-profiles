@@ -62,6 +62,34 @@
   full mesh is saved as profile `svzero-print`, so a mesh you saved as
   `default` isn't overwritten. It calls the base command directly, so
   1.4.6+'s wrapper no longer re-homes or recalibrates around it.
+### Fixed: by-object clearances measured from the Zero, per slicer
+
+- **Orca could print a tall object where the gantry passes over it.** Sovol's
+  140 mm "height to lid" let any object but the last rise past the Zero's
+  gantry, 43.7 mm above the nozzle, if it stood in another row. Two 50 mm
+  cubes, the rear one printed first and 40 mm behind the other, sliced; the
+  gantry would have met the rear cube while the front one printed. Orca now
+  keeps every object but the last under the gantry and refuses that layout.
+- **The numbers come from Sovol's CAD**, not the SV08's shared 65 mm radius
+  and 36 mm height. The toolhead, with the outer cover Sovol's toolhead STEP
+  leaves out, and the gantry are measured from the full-printer STEP in
+  `source/toolhead-clearance.json`, and the generator derives each slicer's
+  values from them. Radii round up, heights down.
+- **Each slicer gets what its own collision model needs:**
+  - **SuperSlicer:** radius 47 and height 43 (were 65 and 36). Objects stand
+    47 mm apart, and all but the last may be 43 mm tall.
+  - **OrcaSlicer:** radius 47, nozzle height 2.4, rod and lid 43, rod
+    distance 50 (were 65, Orca's 2.5, 36, 140 and Orca's 40). Orca's row rule
+    is symmetric about an object, and the Zero's gantry is behind the nozzle,
+    so only a lid at the rod's height is safe.
+  - **PrusaSlicer 2.9 and 3.0:** radius 65 (unchanged) and height 43 (was
+    36). PrusaSlicer treats the toolhead as a square that must hold all of it,
+    up to the extruder knob 64 mm behind the nozzle. A closer fit needs an
+    entry in PrusaSlicer's own gantry data, which a profile cannot add.
+- **Only printing one object at a time uses these.** Checked by slicing two
+  cubes either side of each limit: SuperSlicer and Orca refuse exactly the
+  layouts they should. PrusaSlicer reads the values but reports conflicts only
+  in its GUI.
 
 ### Changed: the ZIP's macro folder is `macro-pack/`
 

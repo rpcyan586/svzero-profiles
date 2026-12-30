@@ -62,8 +62,6 @@ values:
   parking_pos_retraction: 92.0
   pause_print_gcode: PAUSE
   remaining_times: true
-  extruder_clearance_radius: 65.0
-  extruder_clearance_height: 36.0
   silent_mode: false
   single_extruder_multi_material: false
   thumbnails: 32x32,300x300
@@ -76,6 +74,8 @@ values:
   printer_technology: FFF
   printer_notes: SV Zero (Klipper). Place svzero_bed.stl and svzero_bed.svg where SuperSlicer can find
     them.
+  extruder_clearance_radius: 65.0
+  extruder_clearance_height: 43.0
 variants:
 - condition: printer.base_model == "SVZERO" and !printer.precision
   id: H1lMuwPT+gAnDin0FtwBiw
