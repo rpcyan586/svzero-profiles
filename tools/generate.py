@@ -271,8 +271,18 @@ def ps_dialect(secs, ps3=False):
     nozzle_diameter, which is a vector in both. A first-layer width edited by
     hand no longer moves the clearance, which keeps its 2 mm margin. `ps3`
     leaves the master's width for emit_ps3, which indexes it exactly.
+
+    The by-object clearances too: PrusaSlicer models the toolhead as a square
+    at every height, so its radius has to hold the whole toolhead, where
+    SuperSlicer's holds only what is below the gantry.
     """
     inject_chamber(secs, "ps")
+    # PrusaSlicer's collision model is not SuperSlicer's: see
+    # source/toolhead-clearance.json. The base printer carries the keys.
+    clearance = toolhead_clearances(load("toolhead-clearance.json"))["prusaslicer"]
+    for sec, kv in secs.items():
+        if sec.startswith("printer:") and "extruder_clearance_radius" in kv:
+            kv.update(clearance)
     if ps3:
         return
     widths = {str(flatten(secs, n).get("first_layer_extrusion_width"))
@@ -1030,6 +1040,7 @@ def derive(model, ss, keymap):
         # Last of the filament stages: every temperature above is on Sovol's
         # sensor curve, and hotend_pt1000.cfg replaces that curve.
         "sensor": apply_hotend_sensor(ss, load("hotend-sensor.json")),
+        "clearance": apply_toolhead_clearance(ss, load("toolhead-clearance.json")),
         "modes": apply_modes(model, ss),
     }
 
@@ -1473,6 +1484,59 @@ def stock_curve_true_temperature(data, setpoint):
 def rebased_temperature(data, setpoint):
     """`setpoint` on Sovol's curve as a set point on Klipper's PT1000, to the degree."""
     return math.floor(stock_curve_true_temperature(data, float(setpoint)) + 0.5)
+
+
+def toolhead_clearances(data):
+    """Each slicer's by-object clearances, from source/toolhead-clearance.json.
+
+    Its geometry is measured from Sovol's CAD; its `slicers` entries say how each
+    slicer's collision model takes it, which is all this encodes. Radii and the
+    rod distance round up, heights down, to the millimetre; Orca's nozzle_height
+    down to 0.1 mm. Keyed by slicer, in each slicer's own option names.
+    """
+    g = data["geometry"]
+    up = lambda v: "%d" % math.ceil(v - 1e-9)
+    down = lambda v: "%d" % math.floor(v + 1e-9)
+    height = down(g["gantry_underside"])
+    reach = up(g["body_reach_below_gantry"])
+    return {
+        # Objects a full radius apart; all but the last under the gantry.
+        "superslicer": {"extruder_clearance_radius": reach,
+                        "extruder_clearance_height": height},
+        # A square of +/- radius at every height and a +/- radius strip above
+        # the height: it must hold the whole toolhead and the whole gantry.
+        "prusaslicer": {"extruder_clearance_radius": up(max(g["body_half_width"],
+                                                            g["gantry_far_edge"])),
+                        "extruder_clearance_height": height},
+        # SuperSlicer's radius and height; the lid at the rod, since Orca's rod
+        # band is symmetric and the Zero's gantry is behind the nozzle.
+        "orca": {"extruder_clearance_radius": reach,
+                 "nozzle_height": "%g" % (math.floor(g["nozzle_cone_top"] * 10 + 1e-9) / 10),
+                 "extruder_clearance_height_to_rod": height,
+                 "extruder_clearance_height_to_lid": height,
+                 "extruder_clearance_dist_to_rod": up(g["gantry_far_edge"])},
+    }
+
+
+def apply_toolhead_clearance(ss, data):
+    """The master's by-object clearances, in its SuperSlicer dialect, on the base printer.
+
+    Every printer inherits them from *SV Zero Base*; none sets its own.
+    PrusaSlicer's radius differs and ps_dialect writes it; emit_orca_vendor
+    writes Orca's. Returns the number of keys changed.
+    """
+    base = ss.get("printer:*SV Zero Base*")
+    if base is None:
+        raise SystemExit("toolhead clearance: no printer:*SV Zero Base* section")
+    keys = toolhead_clearances(data)["superslicer"]
+    stray = sorted(sec for sec, kv in ss.items()
+                   if sec.startswith("printer:") and sec != "printer:*SV Zero Base*"
+                   and any(k in kv for k in keys))
+    if stray:
+        raise SystemExit("toolhead clearance: set outside the base printer in %s" % stray)
+    changed = sum(1 for k, v in keys.items() if base.get(k) != v)
+    base.update(keys)
+    return changed
 
 
 def apply_hotend_sensor(ss, data):
@@ -2996,12 +3060,10 @@ def emit_orca_vendor(model, ss, out_dir):
         rlc = flatten(ss, "printer:SV Zero %sn" % noz).get("retract_layer_change")
         if rlc is not None:
             m["retract_when_changing_layer"] = [str(rlc)]
-        # By-object clearances, the same split. The lid height stays Sovol's.
-        printer = flatten(ss, "printer:SV Zero %sn" % noz)
-        for ps_key, orca_key in (("extruder_clearance_radius", "extruder_clearance_radius"),
-                                 ("extruder_clearance_height", "extruder_clearance_height_to_rod")):
-            if printer.get(ps_key) is not None:
-                m[orca_key] = str(printer[ps_key])
+        # By-object clearances, on each machine: Orca's five, from
+        # source/toolhead-clearance.json. Sovol's fdm_machine_common still
+        # carries its 140 mm lid; every machine here overrides it.
+        m.update(toolhead_clearances(load("toolhead-clearance.json"))["orca"])
         # Repeat this on each concrete preset as well as the inherited root.
         # Explicit --load-settings slicing does not resolve the vendor root,
         # and the one-filament constraint must survive that supported path.
@@ -3272,6 +3334,7 @@ def main():
     print("  applied SV08 MAX toolhead values to %d (8M) presets" % done["8m"])
     print("  applied upstream Orca nozzle temperatures and flow caps to %d Brass/Steel presets"
           % done["nozzle"])
+    print("  applied toolhead clearances: %d keys" % done["clearance"])
     print("  applied machine modes: %d keys (%s)" % (done["modes"], ", ".join(sorted(modes(model))) or "none"))
     np_ = emit_physical_printers(model, ss)
     print("  emitted %d physical printers" % np_)
