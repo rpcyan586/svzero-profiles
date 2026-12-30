@@ -81,7 +81,6 @@
     "before_layer_change_gcode": "before_layer_gcode",
     "bottom_shell_thickness": "bottom_solid_min_thickness",
     "bridge_angle": "bridge_angle",
-    "bridge_density": "bridge_overlap_min",
     "bridge_no_support": "dont_support_bridges",
     "brim_ears_detection_length": "brim_ears_detection_length",
     "brim_ears_max_angle": "brim_ears_max_angle",
@@ -501,6 +500,8 @@
   "process_forced": {
     "_why": "Not translations -- decisions, and Orca-only concepts with no PS/SS equivalent to translate FROM. Same role as filament_scope._forced. CORRECTED 2026-09-07: gcode_label_objects is PRINT scope in ALL THREE, not printer scope in PS/SS. It lived on the printer preset and PrusaSlicer ignored it there -- a live job resolved it to `disabled` and emitted no EXCLUDE_OBJECT lines, so object skipping never worked in PrusaSlicer either. Prusa's own bundle puts it under [print:*common*]. It is now in *SV Zero General*, and exclude_object stays an Orca-only forced value.",
     "gcode_label_objects": "1",
+    "_bridge_density": "100%, Orca's own default, 2026-12-29. It was 80% on all 56 profiles and nobody chose it: `mapped` paired bridge_density with SuperSlicer's bridge_overlap_min, which is a FLOOR (SuperSlicer runs bridge_overlap, 90%, and may go down to it), so SuperSlicer's default floor became Orca's density. The two aren't the same setting, so the pair is gone from `mapped`. Orca applies this to external bridges only; internal_bridge_density is separate and was never set, so it stays at Orca's 100%.",
+    "bridge_density": "100%",
     "support_type": "tree(auto)",
     "support_critical_regions_only": "1",
     "seam_slope_type": "all",

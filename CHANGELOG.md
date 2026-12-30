@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Fixed: OrcaSlicer's bridges ran at 80% density
+
+- **It's 100% now, Orca's own default.** Every Orca profile had 80%, so the
+  lines on the underside of a bridge were spaced a quarter further apart.
+- **Nobody chose 80%.** It's the lowest density SuperSlicer may drop to, and
+  the conversion wrote it into Orca as the density itself.
+- **Only external bridges are affected.** Bridges hidden inside a part have
+  their own setting, which was already 100%. PrusaSlicer and SuperSlicer don't
+  change.
+- A Benchy takes 5 seconds longer. This is from slices, and hasn't been
+  printed yet.
+
 ### Changed: the first layer is set by flow, on a wider line
 
 - **Rates, not a share of the tier's speeds.** Walls, brim and skirt run at
