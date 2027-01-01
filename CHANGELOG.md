@@ -27,6 +27,35 @@
 - **Unchanged:** when the curtain comes in (once the exhaust alone is at its
   ceiling), and everything after.
 
+### Changed: one stall guard for both fans, in print and cooldown
+
+- **One guard instead of three.** The exhaust's stall detection and restart
+  were written three times, once each for the chamber loop, ventilation under
+  the loop, and the standalone hot-nozzle floor. They are now one shared
+  guard in `chamber_fan.cfg`, `_FAN_GUARD`, that every owner arms and writes
+  through.
+- **The cooldown is guarded now, and so is the curtain.** Until now the
+  cooldown turned the chamber loop's guard off and drove both fans unwatched,
+  and nothing ever read the curtain's tach. The cooldown now arms the guard
+  for both fans. The curtain counts as stalled under 300 rpm, the 2026-08-17
+  campaign's own line; at its 14 % floor it runs 600 to 750 rpm.
+- **A gentler ladder.** A fan that reads stalled for 3 s is stopped and
+  restarted 1 point higher. If that fails, 3 points above where it stalled,
+  then just under full (99 %). Only after that does it go to full and report an
+  error. Each restart drops the fan to zero first, so Klipper's own
+  `kick_start_time` fires on the way back up. It used to be one retry 1 point
+  higher, then straight to full. On 1.3.7, Sovol's firmware shuts the printer
+  down when a fan with a tach sits at exactly full reading 0 rpm, so full is
+  kept for a fan that is really dead.
+- **Floors.** A stall at the floor raises it as before: `ch_minfan` for the
+  exhaust's learned floor, `ch_vent_floor` for the hot-nozzle floor, and the
+  new `cool_curtain_floor` for the curtain, which the cooldown uses while it
+  is above `curtain_min`. A failed adaptive floor trial still falls back to
+  the known floor first. A stall above the floor restarts the same way but
+  saves nothing.
+- **Status:** `_FAN_GUARD_STATUS` reports both fans: owner, duty, floor,
+  ladder step and tach.
+
 ## 2.2.1
 
 ### Fixed: an unheated bed no longer hangs the start
