@@ -2571,7 +2571,8 @@ def check(path):
                     ["curtain fan fan2 has no tach, so no stall guard for it", "VARIABLE=curtain_health VALUE=-1",
                      "VARIABLE=curtain_tach_warned VALUE=1"],
                 ("gcode_macro _FAN_GUARD_CHECK", "implausible-tach"):
-                    ["RESPOND TYPE=error", "implausible 20000 rpm", "VARIABLE=exhaust_health VALUE=-1"],
+                    ['RESPOND TYPE=error MSG="fan guard: exhaust fan tach reads an implausible 20000 rpm',
+                     "VARIABLE=exhaust_health VALUE=-1"],
                 ("gcode_macro _FAN_GUARD_STALL", "floor-step1"):
                     ["VARIABLE=exhaust_step VALUE=1", "VARIABLE=exhaust_base VALUE=0.14",
                      "VARIABLE=exhaust_lift VALUE=0.15", "VARIABLE=exhaust_pending VALUE=0.15",
@@ -2590,7 +2591,8 @@ def check(path):
                      "restarting at just under full, 0.99"],
                 ("gcode_macro _FAN_GUARD_STALL", "full-step4"):
                     ["VARIABLE=exhaust_step VALUE=4", "VARIABLE=exhaust_fault VALUE=1",
-                     "SET_FAN_SPEED FAN=exhaust_fan SPEED=1.0", "RESPOND TYPE=error",
+                     "SET_FAN_SPEED FAN=exhaust_fan SPEED=1.0",
+                     'RESPOND TYPE=error MSG="fan guard: exhaust fan ', "is not turning (0 rpm at 0.99)",
                      "no higher restart left. Full output from here"],
                 ("gcode_macro _FAN_GUARD_STALL", "trial-falls-back"):
                     ["VARIABLE=exhaust_pending VALUE=0.13", "VARIABLE=exhaust_lift VALUE=0.13",
@@ -2630,7 +2632,8 @@ def check(path):
                 ("gcode_macro _FAN_GUARD_CHECK", "external-off"): "_FAN_GUARD_STALL",
                 ("gcode_macro _FAN_GUARD_CHECK", "no-tach"): ["TYPE=error", "_FAN_GUARD_STALL"],
                 ("gcode_macro _FAN_GUARD_CHECK", "implausible-tach"): "_FAN_GUARD_STALL",
-                ("gcode_macro _FAN_GUARD_STALL", "near-full-step3"): "SAVE_VARIABLE",
+                ("gcode_macro _FAN_GUARD_STALL", "near-full-step3"): ["SAVE_VARIABLE", "TYPE=error"],
+                ("gcode_macro _FAN_GUARD_STALL", "floor-step1"): "TYPE=error",
                 ("gcode_macro _FAN_GUARD_STALL", "full-step4"): ["SAVE_VARIABLE", "FAN_GUARD_RETRY", "SPEED=0\n"],
                 ("gcode_macro _FAN_GUARD_STALL", "trial-falls-back"): "SAVE_VARIABLE",
                 ("gcode_macro _FAN_GUARD_STALL", "above-floor-no-save"): "SAVE_VARIABLE",
@@ -2687,6 +2690,17 @@ def check(path):
                     bad += 1
                     print("   FAIL    %s%s -> rendered, but this job must be refused"
                           % (s, suffix))
+                    continue
+                # RESPOND takes PREFIX over TYPE (respond.py: the prefix is
+                # chosen from TYPE, then gcmd.get('PREFIX', prefix)), so a
+                # TYPE=error line with a PREFIX prints as plain text, not as
+                # an error. The pack's stall messages did this for months.
+                typed = [ln.strip()[:70] for ln in out.splitlines()
+                         if "RESPOND" in ln and "TYPE=error" in ln and "PREFIX=" in ln]
+                if typed:
+                    bad += 1
+                    print("   FAIL    %s%s -> PREFIX overrides TYPE=error, so this is not an error: %s"
+                          % (s, suffix, typed[0]))
                     continue
                 bad_chars = [(ln.strip()[:70], c)
                              for ln in out.splitlines() if "MSG=" in ln
