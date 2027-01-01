@@ -195,7 +195,9 @@ class Ps3BundleTests(unittest.TestCase):
         self.assertEqual(vendor["version"], version)
         with zipfile.ZipFile(ROOT / "bundles/SVZero_PrusaSlicer3.zip") as z:
             names = set(z.namelist())
-            files = sorted(p.name for p in BUNDLE.iterdir())
+            files = sorted(p.relative_to(BUNDLE).as_posix() for p in BUNDLE.rglob("*")
+                           if p.is_file())
+            self.assertIn("assets/svzero_bed.stl", files)
             self.assertEqual(names, {"manifest.json", "vendor_indices.zip",
                                      "SVZero/%s/manifest.json" % version}
                              | {"SVZero/%s/%s" % (version, f) for f in files})
@@ -208,6 +210,67 @@ class Ps3BundleTests(unittest.TestCase):
                 self.assertEqual(idx.read("SVZero.idx"),
                                  (ROOT / "bundles/ps3/SVZero.idx").read_bytes())
             self.assertEqual(json.loads(z.read("manifest.json"))["id"], "svzero-fff")
+
+    def test_each_printer_model_has_its_pictures_and_their_credits(self):
+        # beta1 serves visual files from <vendor>/assets/ and loads PNG, JPG
+        # and SVG. The bed is PS2's own; each file ships with its credits.
+        ps2 = (ROOT / "bundles/ps-presets/printer/SV Zero 0.4n.ini").read_text().splitlines()
+        bed = dict(line.split(" = ", 1) for line in ps2 if line.startswith("bed_custom_"))
+        printers = [d for d in docs("vendor.yaml") if d["kind"] == "printer"]
+        self.assertEqual({p["id"] for p in printers}, set(E.THUMBNAILS))
+        for p in printers:
+            v = p["visual"]
+            self.assertEqual((v["bed_model"], v["bed_texture"]),
+                             (bed["bed_custom_model"], bed["bed_custom_texture"]))
+            self.assertEqual(v["thumbnail"], E.THUMBNAILS[p["id"]])
+            for f in v.values():
+                self.assertRegex(f, r"\.(png|jpg|jpeg|svg|stl)$")
+                self.assertEqual((BUNDLE / "assets" / f).read_bytes(),
+                                 (ROOT / "assets" / f).read_bytes())
+                self.assertTrue((BUNDLE / "assets" / E.ASSET_CREDITS[f]).is_file())
+
+    def test_brass_and_steel_are_one_filament_chosen_by_the_tool(self):
+        # The nozzle's material is a tool, as Prusa's high-flow nozzle is; the
+        # steel values hang off it, and nothing else differs.
+        def ini(path):
+            return dict(l.split(" = ", 1) for l in path.read_text().splitlines() if " = " in l)
+        ps2 = {p.stem for p in (ROOT / "bundles/ps-presets/filament").glob("*.ini")}
+        pairs = sorted(n[:-len(E.BRASS)] for n in ps2
+                       if n.endswith(E.BRASS) and n[:-len(E.BRASS)] + E.STEEL in ps2)
+        self.assertTrue(pairs)
+        filaments = {d["name"]: d for d in docs("preset-filament-svzero.yaml")}
+        self.assertFalse({n for n in filaments if n.endswith((E.BRASS, E.STEEL))})
+        for base in pairs:
+            (variant,) = filaments[base]["variants"]
+            self.assertEqual(variant["condition"], "tool.%s" % E.HARDENED)
+            self.assertNotIn("name", variant)  # one name on both nozzles (operator, 2026-12-25)
+            brass = ini(ROOT / "bundles/ps-presets/filament" / (base + E.BRASS + ".ini"))
+            steel = ini(ROOT / "bundles/ps-presets/filament" / (base + E.STEEL + ".ini"))
+            differ = {k for k in steel if brass.get(k) != steel[k]} - {"filament_settings_id"}
+            self.assertEqual(set(variant["values"]), differ)
+        tools = [d for d in docs("vendor.yaml") if d["kind"] == "tool"]
+        brass_tools = {t["features"]["nozzle_diameter"]["default"]: t for t in tools
+                       if E.HARDENED not in t["features"]}
+        steel_tools = {t["features"]["nozzle_diameter"]["default"]: t for t in tools
+                       if t["features"].get(E.HARDENED, {}).get("default")}
+        self.assertEqual(set(steel_tools), set(brass_tools))
+        for noz, t in steel_tools.items():
+            self.assertEqual(t["condition"], brass_tools[noz]["condition"])
+            self.assertEqual(t["name"], "%s Steel" % brass_tools[noz]["name"])
+            self.assertLess(brass_tools[noz]["id"], t["id"])  # 2.x projects get brass
+
+    def test_colour_change_names_the_colour_and_needs_beta1(self):
+        # {color_change_color} exists from beta1 only, and the placeholder
+        # language cannot ask whether a variable exists, so the bundle must
+        # decline older builds rather than fail their export.
+        (printer,) = docs("preset-printer-svzero.yaml")
+        gcode = printer["values"]["color_change_gcode"]
+        self.assertTrue(gcode.startswith('{if color_change_color != ""}'))
+        self.assertIn("M117 Load {color_change_color}\n", gcode)
+        self.assertIn("{endif}M600\nM117", gcode)
+        self.assertNotIn("M600 ", gcode)  # Klipper would read COLOR=... as single letters
+        idx = (ROOT / "bundles/ps3/SVZero.idx").read_text().splitlines()
+        self.assertEqual(idx[0], "min_slic3r_version = 3.0.0-beta1")
 
     def test_local_source_zip_is_stored(self):
         # Deflate's bytes differ between zlib builds; stored members rebuild alike.

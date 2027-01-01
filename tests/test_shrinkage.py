@@ -31,6 +31,9 @@ sys.path.insert(0, str(ROOT / "tools"))
 SPEC = importlib.util.spec_from_file_location("generate", ROOT / "tools/generate.py")
 G = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(G)
+E_SPEC = importlib.util.spec_from_file_location("emit_ps3", ROOT / "tools/emit_ps3.py")
+E = importlib.util.module_from_spec(E_SPEC)
+E_SPEC.loader.exec_module(E)
 
 MATERIALS = json.loads((ROOT / "source/filament-shrink.json").read_text())["materials"]
 
@@ -48,6 +51,25 @@ def physical(name):
 
 
 FILAMENTS = sorted(Path(p).stem for p in glob.glob(str(ROOT / "bundles/ps-presets/filament/*.ini")))
+
+
+def ps3_filaments():
+    """{PS2 filament name: its PS3 values on the nozzle it needs}.
+
+    A Brass/Steel pair is one PS3 filament; the steel half is its
+    nozzle_hardened variant over the base (emit_ps3.merge_nozzle_pairs).
+    """
+    docs = {d["name"]: d for d in yaml.safe_load_all(
+        (ROOT / "bundles/ps3/SVZero/preset-filament-svzero.yaml").read_text()) if d}
+    out = {}
+    for name in FILAMENTS:
+        base, hardened = E.ps3_filament(name, set(FILAMENTS))
+        values = dict(docs[base]["values"])
+        for variant in docs[base].get("variants") or [] if hardened else []:
+            if variant.get("condition") == "tool.%s" % E.HARDENED:
+                values.update(variant["values"])
+        out[name] = values
+    return out
 
 # Presets that ship NO shrinkage compensation, by decision, with the reason.
 # Every other filament ships a class-nominal value.
@@ -84,8 +106,7 @@ class ShrinkagePolarityTests(unittest.TestCase):
         self.assertEqual(G.shrink_to_ps(G.orca_shrink(0.3)), "0.3%")
 
     def test_prusaslicer_artefacts_carry_the_shrinkage_itself(self):
-        ps3 = {d["name"]: d["values"] for d in yaml.safe_load_all(
-            (ROOT / "bundles/ps3/SVZero/preset-filament-svzero.yaml").read_text())}
+        ps3 = ps3_filaments()
         bundles = {rel: G.parse_ini(ROOT / "bundles" / rel)
                    for rel in ("SVZero_PrusaSlicer.ini", "ps-vendor/SVZero.ini")}
         for name in SHRUNK:
@@ -121,8 +142,7 @@ class ShrinkagePolarityTests(unittest.TestCase):
         for name in NO_SHRINKAGE:
             ftype = ini(ROOT / "bundles/ps-presets/filament" / ("%s.ini" % name))["filament_type"]
             self.assertNotIn(ftype, MATERIALS, name)
-        ps3 = {d["name"]: d["values"] for d in yaml.safe_load_all(
-            (ROOT / "bundles/ps3/SVZero/preset-filament-svzero.yaml").read_text())}
+        ps3 = ps3_filaments()
         bundles = {rel: G.parse_ini(ROOT / "bundles" / rel)
                    for rel in ("SVZero_PrusaSlicer.ini", "ps-vendor/SVZero.ini",
                                "SVZero_SuperSlicer.ini")}

@@ -14,7 +14,13 @@ values:
     SET_PRINT_STATS_INFO CURRENT_LAYER={layer_num+1}'
   between_objects_gcode: ''
   binary_gcode: false
-  color_change_gcode: M600
+  color_change_gcode: '{if color_change_color != ""}M117 Load {color_change_color}
+
+    M118 Colour change: load {color_change_color}
+
+    {endif}M600
+
+    M117'
   cooling_tube_length: 5.0
   cooling_tube_retraction: 91.5
   end_gcode: 'END_PRINT

@@ -1,8 +1,8 @@
 # Slicer downloads
 
 Each release provides **three ZIPs**, one per slicer. PrusaSlicer 3 has no
-download yet: its bundle, tested on 3.0.0-beta1, is in Git (see below). Each
-contains ready-to-install profiles, the optional consolidated macro pack,
+download yet: its bundle, for 3.0.0-beta1 and later, is in Git (see below).
+Each contains ready-to-install profiles, the optional consolidated macro pack,
 instructions and licence notices. Development sources and build tools stay in Git.
 Published `2.0.2-beta.1` ZIPs retain their older layout; follow the README inside
 your download. The layout below applies from `2.0.3-beta.1` onward.

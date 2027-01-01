@@ -7,8 +7,11 @@ The bed is Sovol's own CAD for the Zero's hotbed: `STEP/hotbed kit.STEP` in
 https://github.com/Sovol3d/SOVOL-ZERO. It was tessellated with OpenCascade,
 placed with its origin at the centre of the 152.4 mm print area and its plate
 top at z = 0, stripped of faces that cannot be seen from any direction, and
-simplified to about 26,500 triangles, within 0.2 mm of the CAD. Sovol's repository has
-no licence file; its README describes the Zero as "fully open-source (including
+simplified to about 26,500 triangles, within 0.2 mm of the CAD. It was then
+repaired with PrusaSlicer 3's own mesh repair, two passes, so slicers load it
+without stitching edges where the CAD's parts meet: 66 small faces
+re-triangulated on the same vertices, none moved (2026-12-25).
+Sovol's repository has no licence file; its README describes the Zero as "fully open-source (including
 hardware, firmware, and structure)" under "the open-source guidelines of Voron
 and Klipper".
 
