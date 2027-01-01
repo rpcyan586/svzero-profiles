@@ -1417,8 +1417,10 @@ def check(path):
                          "gcode_macro _COOLDOWN_ASSIST_CFG":
                          Mock(settings["gcode_macro _COOLDOWN_ASSIST_CFG"])})),
                 # THE SWAP AT k 3. 1.2 C behind at Z 22, demand 1.283: the
-                # curtain's floor is worth 0.85 of exhaust rpm here, so the
-                # exhaust gives most of its range back -- 0.264, curtain 0.2.
+                # curtain's 0.16 floor is worth 0.485 of exhaust rpm here, so
+                # the exhaust gives back about half its range -- 0.705, curtain
+                # 0.16. (At the 0.20 floor shipped until 2026-12 it was worth
+                # 0.85 and the exhaust fell to 0.264.)
                 ("assist-rpm-low-z-swap", params, "", {}, {},
                  dict(cool(b_at=45.0, c_step=0.0, c_rate=0.0, bed_temp=46.2),
                       **{"toolhead": th_at(22.0),
@@ -1914,8 +1916,8 @@ def check(path):
                 ["SET_FAN_SPEED FAN=fan2 SPEED=0.21", "SET_FAN_SPEED FAN=exhaust_fan SPEED=1.0",
                  "(k 3.06 at Z 22.0)"],
             ("gcode_macro _COOLDOWN_TICK", "assist-rpm-low-z-swap"):
-                ["curtain fan on: exhaust 26%, curtain 20% (k 3.06 at Z 22.0)",
-                 "SET_FAN_SPEED FAN=fan2 SPEED=0.2", "SET_FAN_SPEED FAN=exhaust_fan SPEED=0.264"],
+                ["curtain fan on: exhaust 71%, curtain 16% (k 3.06 at Z 22.0)",
+                 "SET_FAN_SPEED FAN=fan2 SPEED=0.16", "SET_FAN_SPEED FAN=exhaust_fan SPEED=0.705"],
             ("gcode_macro _COOLDOWN_TICK", "assist-rpm-no-temperature-gate"):
                 ["SET_FAN_SPEED FAN=fan2 SPEED=0.21", "SET_FAN_SPEED FAN=exhaust_fan SPEED=1.0"],
             ("gcode_macro _COOLDOWN_TICK", "assist-exhaust-first-climb"):
@@ -1942,9 +1944,9 @@ def check(path):
             # scenario landing somewhere else entirely.
             ("gcode_macro _COOLDOWN_TICK", "assist-step-held"): "VARIABLE=elapsed",
             ("gcode_macro _COOLDOWN_TICK", "assist-ignores-step-sawtooth"): ["M140 S45", "VARIABLE=elapsed"],
-            ("gcode_macro _COOLDOWN_TICK", "curtain-holds-in-band"): "SET_FAN_SPEED FAN=fan2 SPEED=0.2",
+            ("gcode_macro _COOLDOWN_TICK", "curtain-holds-in-band"): "SET_FAN_SPEED FAN=fan2 SPEED=0.16",
             ("gcode_macro _COOLDOWN_TICK", "curtain-held-on-schedule"):
-                ["SET_FAN_SPEED FAN=fan2 SPEED=0.2", "SET_FAN_SPEED FAN=exhaust_fan SPEED=0.13"],
+                ["SET_FAN_SPEED FAN=fan2 SPEED=0.16", "SET_FAN_SPEED FAN=exhaust_fan SPEED=0.13"],
             ("gcode_macro _COOLDOWN_TICK", "curtain-released-without-hold"):
                 ["curtain fan off: exhaust 13%", "VARIABLE=curtain_latched VALUE=0"],
             # 0.293, the SAME as with the curtain disabled. Allowing a second

@@ -10,6 +10,23 @@
 - **Instructions written for 2.2.1 and earlier** that name `optional-macros/`
   mean this folder.
 
+### Changed: the cooldown's curtain floor is 16 %, down from 20 %
+
+- **20 % was never the fan's floor.** The 2026-08-17 campaign's coarse pass
+  stepped 5 points and picked one step above where the fan held; its fine pass
+  the same day found 14 % starting 5/5 and holding five minutes on both test
+  Zeros, with 15 % as the minimum with margin. The cooldown kept the coarse
+  number. 16 % leaves a point for other units and a warm chamber, and stays
+  above the curtain's published `off_below` of 0.15.
+- **What it fixes:** at 20 % the curtain's floor alone out-cooled the exhaust
+  at full whenever the plate sat low, so when the curtain came in, both fans
+  dropped to their floors, the plate got ahead of the schedule and the bed
+  heater fought the fans for several minutes. At 16 % the handover is the swap
+  it was meant to be: at a plate height of 22 mm the exhaust steps from full to
+  about 71 % as the curtain comes in at 16 %.
+- **Unchanged:** when the curtain comes in (once the exhaust alone is at its
+  ceiling), and everything after.
+
 ## 2.2.1
 
 ### Fixed: an unheated bed no longer hangs the start
