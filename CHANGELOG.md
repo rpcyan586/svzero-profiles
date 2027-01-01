@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### Fixed: OrcaSlicer's bridges ran at 80% density
+
+- **It's 100% now, Orca's own default.** Every Orca profile had 80%, so the
+  lines on the underside of a bridge were spaced a quarter further apart.
+- **Nobody chose 80%.** It's the lowest density SuperSlicer may drop to, and
+  the conversion wrote it into Orca as the density itself.
+- **Only external bridges are affected.** Bridges hidden inside a part have
+  their own setting, which was already 100%. PrusaSlicer and SuperSlicer don't
+  change.
+- A Benchy takes 5 seconds longer. This is from slices, and hasn't been
+  printed yet.
+
+### Changed: three more OrcaSlicer values go back to Orca's defaults
+
+- They restated SuperSlicer's defaults and nobody had chosen them for Orca.
+  Orca's default and Sovol's own profile for the Zero agree on all three:
+  - **One wall threshold: 300%, was 100%.** How wide a strip of top surface
+    has to be before it drops to one wall.
+  - **Infill/wall overlap: 15%, was 25%.** How far infill runs into the walls.
+  - **Infill anchor length: 400%, was 600%.**
+- On a Benchy they move the time by 18 seconds or less and the filament by
+  0.04 g or less, each on its own. This is from slices, and hasn't been
+  printed yet.
+- PrusaSlicer and SuperSlicer keep the values they had, which are their own
+  defaults.
+
 ### Changed: the first layer is set by flow, on a wider line
 
 - **Rates, not a share of the tier's speeds.** Walls, brim and skirt run at
