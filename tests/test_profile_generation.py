@@ -76,8 +76,7 @@ class ProfileGenerationTests(unittest.TestCase):
 
     def test_speed_chain_rounds_only_after_computation(self):
         source = {"default_speed": "31.1", "perimeter_speed": "68%",
-                  "external_perimeter_speed": "83%", "travel_speed": "1000",
-                  "first_layer_speed": "10.5%"}
+                  "external_perimeter_speed": "83%", "travel_speed": "1000"}
         resolved = G.resolve_speeds(source)
         self.assertEqual(resolved["perimeter_speed"], "21.1")
         # 31.1 * .68 * .83 = 17.55284; rounding the middle value gives 17.5.
@@ -88,22 +87,8 @@ class ProfileGenerationTests(unittest.TestCase):
         G.ps_absolutise_speeds(ps)
         self.assertEqual(ps["external_perimeter_speed"], "17.6")
         self.assertEqual(ps["perimeter_acceleration"], "21829.8")
-        self.assertEqual(ps["first_layer_speed"], "10.5%")
         self.assertEqual(G.resolve_speeds({"default_speed": "500", "perimeter_speed": "68%"})
                          ["perimeter_speed"], "340.0")
-
-    def test_orca_first_layer_uses_unrounded_feature_speed(self):
-        model = G.load("model.json")
-        sections = G.sections_from_tree(G.load("presets.json"), model)
-        name = "print:SV Zero 0.4n - 0.20mm (Standard)"
-        sections[name].update(default_speed="31.1", perimeter_speed="68%",
-                              first_layer_speed="75%", first_layer_infill_speed="0")
-        with tempfile.TemporaryDirectory() as tmp:
-            G.emit_orca(model, sections, G.load("keymap.json"), tmp)
-            preset = json.loads((Path(tmp) / "0.20mm Standard @SV Zero 0.4 nozzle.json").read_text())
-        self.assertEqual(preset["inner_wall_speed"], "21.1")
-        # 21.148 * .75 = 15.861, rather than 21.1 * .75 = 15.825.
-        self.assertEqual(preset["initial_layer_speed"], "15.9")
 
     def test_motion_rounding_preserves_geometry_and_calibration(self):
         preset = {"first_layer_height": "62.5%", "perimeter_extrusion_width": "112.5%",
@@ -142,12 +127,13 @@ class ProfileGenerationTests(unittest.TestCase):
                 mode["outer_wall_cap"])
             if not capped:
                 self.assertEqual(native["external_perimeter_speed"], "83%")
-            self.assertEqual(native["first_layer_speed"], "10.5%")
+            # Absolute since 2026-12-26 (apply_first_layer), in every dialect.
+            self.assertRegex(native["first_layer_speed"], r"^\d+\.\d$")
             self.assertRegex(native["default_speed"], r"^\d+\.\d$")
             converted = G.flatten(ps, name)
             self.assertRegex(converted["perimeter_speed"], r"^\d+\.\d$")
             self.assertRegex(converted["external_perimeter_speed"], r"^\d+\.\d$")
-            self.assertEqual(converted["first_layer_speed"], "10.5%")
+            self.assertEqual(converted["first_layer_speed"], native["first_layer_speed"])
 
     def test_travel_acceleration_is_5000_or_the_tier_peak_in_every_shipped_process(self):
         model = G.load("model.json")

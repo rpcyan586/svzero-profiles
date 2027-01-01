@@ -167,7 +167,11 @@ ORCA_START_TAIL = "\n".join([
     "SET_GCODE_OFFSET Z_ADJUST=-0.00 MOVE=1",
     "M104 S[nozzle_temperature_initial_layer]",
     "M109 S[nozzle_temperature_initial_layer]",
-    "PURGE_LINE VOL_MAX=[filament_max_volumetric_speed] FIL_D=[filament_diameter]"
+    # FL_SPEED, FL_W and FL_H are the process's first-layer speed, line width
+    # and height, as plain [name] placeholders; PURGE_LINE runs the ring at
+    # their wall rate, under VOL_MAX. See purge_line.cfg.
+    "PURGE_LINE FL_SPEED=[initial_layer_speed] FL_W=[initial_layer_line_width]"
+    " FL_H=[initial_layer_print_height] VOL_MAX=[filament_max_volumetric_speed] FIL_D=[filament_diameter]"
     " NOZZLE=[nozzle_diameter] CLEAR={skirt_distance + skirt_loops * initial_layer_line_width + 2}",
 ])
 

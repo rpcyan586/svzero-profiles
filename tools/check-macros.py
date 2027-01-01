@@ -161,6 +161,9 @@ def check(path):
     # Sovol's own objects, always present at runtime but defined in Macro.cfg
     # rather than in any file we ship. Overriding macros legitimately read them,
     # so supply the same public interface here instead of failing the render.
+    # Sovol's BED_MESH_CALIBRATE wrapper, which renames the command to
+    # BED_MESH_CALIBRATE_BASE. START_PRINT calls the base itself for a full mesh.
+    settings.setdefault("gcode_macro BED_MESH_CALIBRATE", Mock())
     settings.setdefault("gcode_macro _global_var",
                         Mock(z_maximum_lifting_distance=155,
                              filament_sensor_print=False,
@@ -233,6 +236,7 @@ def check(path):
         "exclude_object": Mock(objects=[Mock(polygon=box(60, 60, 90, 90))]),
         "toolhead": Mock(
             max_accel=5000.0, homed_axes="xyz", position=[0, 0, 0, 0],
+            square_corner_velocity=5.0,
             estimated_print_time=123.456,
             axis_minimum=Mock(x=0.0, y=0.0, z=0.0),
             axis_maximum=Mock(x=200.0, y=200.0, z=250.0),
@@ -297,6 +301,29 @@ def check(path):
                 ("heated", Mock(), "", {}, {}),
                 ("cold-contact", Mock(HEAT="0"), "HEAT=0", {}, {}),
                 ("dry", Mock(DRY="1"), "DRY=1", {}, {}),
+            ]
+        elif s == "gcode_macro PURGE_LINE":
+            # The first layer's wall rate runs the purge, from FL_SPEED, FL_W and
+            # FL_H as the slicer passes them, or RATE; VOL_MAX caps it.
+            purge = dict(FIL_D="1.75", NOZZLE="0.4", CLEAR="4", CORNER="1", S="40")
+            fl = dict(FL_SPEED="41.2", FL_W="125%", FL_H="0.25")
+            scenarios = [
+                ("", params, "S40", {}, {}),
+                ("rate", Mock(VOL_MAX="21", RATE="4.6", **purge), "RATE=4.6", {}, {}),
+                ("rate-over-vol-max", Mock(VOL_MAX="3.2", RATE="4.6", **purge),
+                 "RATE=4.6 VOL_MAX=3.2", {}, {}),
+                ("no-rate", Mock(VOL_MAX="21", **purge), "", {}, {}),
+                # The 0.4 Standard's first layer, 0.50 x 0.25 at 41.2 mm/s.
+                ("first-layer", Mock(VOL_MAX="21", **dict(purge, **fl)),
+                 "FL_SPEED=41.2 FL_W=125% FL_H=0.25", {}, {}),
+                ("first-layer-mm", Mock(VOL_MAX="21", **dict(purge, **dict(fl, FL_W="0.5"))),
+                 "FL_W=0.5", {}, {}),
+                ("first-layer-over-vol-max", Mock(VOL_MAX="3.2", **dict(purge, **fl)),
+                 "VOL_MAX=3.2", {}, {}),
+                ("first-layer-pct-speed", Mock(VOL_MAX="21", **dict(purge, **dict(fl, FL_SPEED="50%"))),
+                 "FL_SPEED=50%", {}, {}),
+                ("rate-over-first-layer", Mock(VOL_MAX="21", RATE="3", **dict(purge, **fl)),
+                 "RATE=3", {}, {}),
             ]
         elif s == "gcode_macro _CHAMBER_ORBIT_SWEEP":
             scenarios = [("default", Mock(CYCLES="1"), "CYCLES=1", {}, {})]
@@ -408,10 +435,22 @@ def check(path):
                   "gcode_macro _NOZZLE_GROWTH": None}),
                 # 1.4.6+: Sovol's _global_var carries has_z_offset_calibrated,
                 # and its BED_MESH_CALIBRATE re-homes X and Y unless it is True.
+                # The full mesh calls the base command and never meets it.
                 ("mesh-flag-1.4.7", params, "", {}, {},
                  {"probe_pressure": None,
                   "gcode_macro _global_var": Mock(dict(printer["gcode_macro _global_var"],
                                                        has_z_offset_calibrated=False))}),
+                # mesh_area "adaptive" goes back through the wrapper, flag and all.
+                ("mesh-adaptive-1.4.7", params, "", {}, {},
+                 {"probe_pressure": None,
+                  "gcode_macro START_PRINT": Mock(dict(printer["gcode_macro START_PRINT"],
+                                                       mesh_area="adaptive")),
+                  "gcode_macro _global_var": Mock(dict(printer["gcode_macro _global_var"],
+                                                       has_z_offset_calibrated=False))}),
+                # Without Sovol's wrapper there is no _BASE: the command itself.
+                ("mesh-no-wrapper", params, "", {}, {},
+                 {"probe_pressure": Mock(last_z_result=0.0),
+                  "gcode_macro BED_MESH_CALIBRATE": None}),
                 # The retract debt: a job SVZERO_REQUIRE identified leaves it to
                 # PURGE_LINE; any other arms the return at its first hot M109.
                 # The repay macro is supplied so the guard takes its true side
@@ -1806,6 +1845,15 @@ def check(path):
                            " measured with the 1.3.7 tare-tap, and the eddy path is"
                            " unmeasured. Nothing applied.")
         expect = {
+            ("gcode_macro PURGE_LINE", "rate"): ["rate=4.6 from RATE ", "ring speed=10.27 "],
+            ("gcode_macro PURGE_LINE", "rate-over-vol-max"): "rate=3.2 from RATE ",
+            ("gcode_macro PURGE_LINE", "no-rate"): ["rate=21.0 from VOL_MAX ", "ring speed=25.0 "],
+            # 41.2 x (0.25 x 0.25 + pi 0.25^2 / 4) = 4.597 mm3/s, over 0.448 mm2.
+            ("gcode_macro PURGE_LINE", "first-layer"): ["rate=4.6 from first layer ", "ring speed=10.26 "],
+            ("gcode_macro PURGE_LINE", "first-layer-mm"): ["rate=4.6 from first layer ", "ring speed=10.26 "],
+            ("gcode_macro PURGE_LINE", "first-layer-over-vol-max"): "rate=3.2 from first layer ",
+            ("gcode_macro PURGE_LINE", "first-layer-pct-speed"): "rate=21.0 from VOL_MAX ",
+            ("gcode_macro PURGE_LINE", "rate-over-first-layer"): "rate=3.0 from RATE ",
             ("gcode_macro START_PRINT", "pack-job"):
                 "SET_GCODE_VARIABLE MACRO=_BRUSH VARIABLE=repay_at_heat VALUE=0",
             ("gcode_macro START_PRINT", "other-job"):
@@ -1925,8 +1973,15 @@ def check(path):
             ("gcode_macro START_PRINT", "growth-absent"): "METHOD=force_overlay",
             # True before G28 Z, False after the mesh, as Sovol's START_PRINT.
             ("gcode_macro START_PRINT", "mesh-flag-1.4.7"):
+                ["SET_VELOCITY_LIMIT SQUARE_CORNER_VELOCITY=1",
+                 "BED_MESH_CALIBRATE_BASE PGP=0 METHOD=rapid_scan PROFILE=svzero-print",
+                 "SET_VELOCITY_LIMIT SQUARE_CORNER_VELOCITY=5.0"],
+            ("gcode_macro START_PRINT", "mesh-adaptive-1.4.7"):
                 ["SET_GCODE_VARIABLE MACRO=_global_var VARIABLE=has_z_offset_calibrated VALUE=True",
+                 "BED_MESH_CALIBRATE\n",
                  "SET_GCODE_VARIABLE MACRO=_global_var VARIABLE=has_z_offset_calibrated VALUE=False"],
+            ("gcode_macro START_PRINT", "mesh-no-wrapper"):
+                "BED_MESH_CALIBRATE PGP=0 METHOD=rapid_scan PROFILE=svzero-print",
             # Computed from the k this file publishes, which is set in one place.
             ("gcode_macro SVZERO_NOZZLE_GROWTH", "published"):
                 ["SET_GCODE_OFFSET Z_ADJUST=%s MOVE=1" % round(growth_k * 130.0, 4),
@@ -2275,6 +2330,9 @@ def check(path):
                                                              "_SVZERO_ZREF", "SAMPLES=1"],
                   # z_reference.cfg absent: no call to a macro that isn't there.
                   ("gcode_macro START_PRINT", "zref-absent"): "_SVZERO_ZREF",
+                  ("gcode_macro START_PRINT", "mesh-flag-1.4.7"): ["has_z_offset_calibrated", "ADAPTIVE"],
+                  ("gcode_macro START_PRINT", "mesh-adaptive-1.4.7"): "BED_MESH_CALIBRATE_BASE",
+                  ("gcode_macro START_PRINT", "mesh-no-wrapper"): "BED_MESH_CALIBRATE_BASE",
                   # Learning or skipping moves nothing; the skipped tap learns nothing.
                   ("gcode_macro _SVZERO_ZREF_APPLY", "learn-first"): "SET_GCODE_OFFSET",
                   ("gcode_macro _SVZERO_ZREF_APPLY", "learn-last"): "SET_GCODE_OFFSET",

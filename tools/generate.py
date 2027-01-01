@@ -251,6 +251,16 @@ def inject_chamber(secs, target):
 
 # The purge clearance's line width, as the master writes it.
 PS_CLEAR_WIDTH = "skirts * first_layer_extrusion_width"
+# PURGE_LINE's first-layer speed in PrusaSlicer 2's start G-code. PS3 resolves
+# no spelling of first_layer_speed in custom G-code (it consumes it into the
+# per-feature first-layer speeds), and it keeps a migrated 2.x project's
+# G-code as it is, so [first_layer_speed] failed that project's export
+# (3.0.0-beta1, 2026-12-26). first_layer_speed_over_raft resolves in 2.9 and
+# in a migrated project, and apply_first_layer writes it equal to the
+# first-layer wall speed. A hand edit to first_layer_speed alone no longer
+# moves the ring in PS2. emit_ps3 maps the master's [first_layer_speed] to
+# [first_layer_perimeter_speed], which PS3 resolves from first_layer_speed.
+PS2_FL_SPEED = ("FL_SPEED=[first_layer_speed]", "FL_SPEED=[first_layer_speed_over_raft]")
 
 
 def ps_dialect(secs, ps3=False):
@@ -271,8 +281,20 @@ def ps_dialect(secs, ps3=False):
     nozzle_diameter, which is a vector in both. A first-layer width edited by
     hand no longer moves the clearance, which keeps its 2 mm margin. `ps3`
     leaves the master's width for emit_ps3, which indexes it exactly.
+    PURGE_LINE's FL_SPEED is read through first_layer_speed_over_raft for the
+    same reason (PS2_FL_SPEED).
+
+    The by-object clearances too: PrusaSlicer models the toolhead as a square
+    at every height, so its radius has to hold the whole toolhead, where
+    SuperSlicer's holds only what is below the gantry.
     """
     inject_chamber(secs, "ps")
+    # PrusaSlicer's collision model is not SuperSlicer's: see
+    # source/toolhead-clearance.json. The base printer carries the keys.
+    clearance = toolhead_clearances(load("toolhead-clearance.json"))["prusaslicer"]
+    for sec, kv in secs.items():
+        if sec.startswith("printer:") and "extruder_clearance_radius" in kv:
+            kv.update(clearance)
     if ps3:
         return
     widths = {str(flatten(secs, n).get("first_layer_extrusion_width"))
@@ -284,7 +306,11 @@ def ps_dialect(secs, ps3=False):
     for kv in secs.values():
         g = kv.get("start_gcode")
         if g and PS_CLEAR_WIDTH in g:
-            kv["start_gcode"] = g.replace(PS_CLEAR_WIDTH, width)
+            g = g.replace(PS_CLEAR_WIDTH, width)
+        if g and PS2_FL_SPEED[0] in g:
+            g = g.replace(*PS2_FL_SPEED)
+        if g:
+            kv["start_gcode"] = g
 
 
 def strip_hidden(model, secs):
@@ -938,6 +964,17 @@ def tier_ceiling(model, tier):
     return max(v for k, v in targets.items() if not k.startswith("_"))
 
 
+def first_layer_acceleration(am, targets):
+    """A tier's first-layer acceleration under accel_model first_layer_rule.
+
+    In proportion to the tier's outer wall (the rule's `of`), anchored on the
+    anchor tier's value: Standard's 1000 over its 2875 outer wall.
+    """
+    rule = am["first_layer_rule"]
+    anchor = am["tiers"][rule["anchor_tier"]]
+    return int(round(rule["anchor"] * targets[rule["of"]] / float(anchor[rule["of"]])))
+
+
 def apply_accel_model(model, ss):
     """Write each tier's acceleration targets into its base, SuperSlicer-style.
 
@@ -950,6 +987,7 @@ def apply_accel_model(model, ss):
     am = model.get("accel_model")
     if not am:
         return 0
+    rule = am.get("first_layer_rule")
     feats = am["features"]
     key_of = {k: v for k, v in feats.items()}
     feat_of = {v: k for k, v in feats.items()}
@@ -960,6 +998,8 @@ def apply_accel_model(model, ss):
         sec = ss.get("print:*SV Zero - %s*" % tier)
         if sec is None:
             continue
+        if rule and "first_layer" not in targets:
+            targets = dict(targets, first_layer=first_layer_acceleration(am, targets))
         want = {}
         for feat, value in targets.items():
             if feat.startswith("_"):
@@ -1030,7 +1070,11 @@ def derive(model, ss, keymap):
         # Last of the filament stages: every temperature above is on Sovol's
         # sensor curve, and hotend_pt1000.cfg replaces that curve.
         "sensor": apply_hotend_sensor(ss, load("hotend-sensor.json")),
+        "clearance": apply_toolhead_clearance(ss, load("toolhead-clearance.json")),
         "modes": apply_modes(model, ss),
+        # After modes: each mode printer's start G-code is the standard one,
+        # copied, and its RATE is the mode's.
+        "first_layer": apply_first_layer(model, ss),
     }
 
 
@@ -1246,6 +1290,115 @@ def apply_flow_model(model, ss):
             if v2 < v1 - 1e-6 and "motion" not in (l1, l2):
                 report.append(("RAMP", "%s nozzle: %s uses %.1f mm3/s then %s uses %.1f"
                                % (noz, t1, v1, t2, v2), 0, 0, 0, 0, 0, "error"))
+    return changed, report
+
+
+def bead_section(width, height):
+    """PrusaSlicer's bead, a rectangle with round ends: h (w - h) + pi h^2 / 4."""
+    return height * (width - height) + math.pi * height * height / 4
+
+
+def length_of(value, nozzle):
+    """A width or height as SuperSlicer reads it: a percentage is of the nozzle."""
+    text = str(value).strip()
+    if text.endswith("%"):
+        return float(text[:-1]) / 100.0 * nozzle
+    return float(text)
+
+
+def tier_flow(model, tier, nozzle):
+    """A tier's reference_flow on this nozzle, or None for a tier without one.
+
+    A mode authored on one nozzle scales its budget with the bore, exactly as
+    apply_flow_model reads it.
+    """
+    flow = model["flow_model"]["reference_flow"].get(tier)
+    if not isinstance(flow, (int, float)):
+        return None
+    ref = (mode_of(model, tier)[1] or {}).get("flow_reference_nozzle")
+    return flow * nozzle / float(ref) if ref else float(flow)
+
+
+def first_layer_speeds(model, tier, nozzle, width, height):
+    """(wall, infill, scale) in mm/s for a first-layer bead of width x height.
+
+    The reference bead's speeds (model.json first_layer), times the tier's
+    flow_utilisation over the anchor tier's, then scaled down together where
+    the infill flow on this bead would pass the tier's reference_flow, so
+    walls and infill keep their ratio. None for a tier without a reference_flow.
+    apply_first_layer then caps each at the preset's own feature speed.
+    """
+    fl = model["first_layer"]
+    rb = fl["reference_bead"]
+    a_ref = bead_section(rb["width"], rb["height"])
+    util = model["flow_model"].get("flow_utilisation", {})
+    share = util.get(tier, 1.0) / util.get(fl.get("anchor_tier"), 1.0)
+    wall, infill = share * fl["wall_flow"] / a_ref, share * fl["infill_flow"] / a_ref
+    budget = tier_flow(model, tier, nozzle)
+    if budget is None:
+        return None
+    scale = min(1.0, budget / (infill * bead_section(width, height)))
+    return wall * scale, infill * scale, scale
+
+
+def apply_first_layer(model, ss):
+    """First-layer width and speeds from model.json first_layer.
+
+    Every concrete preset gets absolute first_layer_speed (walls, brim, skirt)
+    and first_layer_infill_speed from its own first-layer bead, and brim_speed
+    at the wall speed for Orca's skirt. Absolute values
+    read the same in all four dialects: PrusaSlicer applies first_layer_speed to
+    every first-layer move but infill and first_layer_infill_speed to the solid
+    infill, SuperSlicer applies both as maxima, Orca maps them to
+    initial_layer_speed and initial_layer_infill_speed, and PrusaSlicer 3 renames
+    the infill key (emit_ps3 RENAMES). PURGE_LINE reads the same three values
+    from the start G-code (FL_SPEED, FL_W, FL_H) and runs at their wall rate.
+    """
+    fl = model.get("first_layer")
+    if not fl:
+        return 0, []
+    changed, report = 0, []
+    gen = ss.get("print:*SV Zero General*")
+    if gen is not None and gen.get("first_layer_extrusion_width") != fl["width"]:
+        gen["first_layer_extrusion_width"] = fl["width"]
+        changed += 1
+    for name, kv in ss.items():
+        m = re.match(r"print:SV Zero (\d\.\d+)n - ([\d.]+)mm \((\w+)\)", name)
+        if not m:
+            continue
+        noz, tier = float(m.group(1)), m.group(3)
+        flat = flatten(ss, name)
+        width = length_of(flat["first_layer_extrusion_width"], noz)
+        height = length_of(flat["first_layer_height"], noz)
+        got = first_layer_speeds(model, tier, noz, width, height)
+        if got is None:
+            continue
+        wall, infill, scale = got
+        # Never faster than the same feature on any other layer. SuperSlicer
+        # reads both absolute speeds as maxima and would keep the slower
+        # feature speed; PrusaSlicer and Orca apply them as they are. Capped
+        # here, all four lay the same first layer. Binds on the 0.5 Strength
+        # and from the 0.6 up, where the tiers' own walls and solid infill run
+        # below the reference speeds.
+        own = resolve_speeds(flat, round_output=False)
+        feature = lambda key: float(str(own[key]).rstrip("%"))
+        wall = min(wall, feature("external_perimeter_speed"), feature("perimeter_speed"))
+        infill = min(infill, feature("solid_infill_speed"))
+        # brim_speed is SuperSlicer's brim AND skirt speed, which its
+        # first_layer_speed already caps; the keymap carries it to Orca's
+        # skirt_speed, which nothing caps and which defaults to 50 mm/s.
+        # PrusaSlicer has no such key and lays both at first_layer_speed.
+        # first_layer_speed_over_raft carries the wall speed to PURGE_LINE in
+        # PrusaSlicer 2's start G-code (ps_dialect, PS2_FL_SPEED); it is also
+        # a sane speed for a first layer laid on a raft.
+        for key, value in (("first_layer_speed", wall), ("first_layer_infill_speed", infill),
+                           ("brim_speed", wall), ("first_layer_speed_over_raft", wall)):
+            value = computed_motion(value)
+            if kv.get(key) != value:
+                kv[key] = value
+                changed += 1
+        area = bead_section(width, height)
+        report.append((name, wall, infill, wall * area, infill * area, scale))
     return changed, report
 
 
@@ -1475,6 +1628,59 @@ def rebased_temperature(data, setpoint):
     return math.floor(stock_curve_true_temperature(data, float(setpoint)) + 0.5)
 
 
+def toolhead_clearances(data):
+    """Each slicer's by-object clearances, from source/toolhead-clearance.json.
+
+    Its geometry is measured from Sovol's CAD; its `slicers` entries say how each
+    slicer's collision model takes it, which is all this encodes. Radii and the
+    rod distance round up, heights down, to the millimetre; Orca's nozzle_height
+    down to 0.1 mm. Keyed by slicer, in each slicer's own option names.
+    """
+    g = data["geometry"]
+    up = lambda v: "%d" % math.ceil(v - 1e-9)
+    down = lambda v: "%d" % math.floor(v + 1e-9)
+    height = down(g["gantry_underside"])
+    reach = up(g["body_reach_below_gantry"])
+    return {
+        # Objects a full radius apart; all but the last under the gantry.
+        "superslicer": {"extruder_clearance_radius": reach,
+                        "extruder_clearance_height": height},
+        # A square of +/- radius at every height and a +/- radius strip above
+        # the height: it must hold the whole toolhead and the whole gantry.
+        "prusaslicer": {"extruder_clearance_radius": up(max(g["body_half_width"],
+                                                            g["gantry_far_edge"])),
+                        "extruder_clearance_height": height},
+        # SuperSlicer's radius and height; the lid at the rod, since Orca's rod
+        # band is symmetric and the Zero's gantry is behind the nozzle.
+        "orca": {"extruder_clearance_radius": reach,
+                 "nozzle_height": "%g" % (math.floor(g["nozzle_cone_top"] * 10 + 1e-9) / 10),
+                 "extruder_clearance_height_to_rod": height,
+                 "extruder_clearance_height_to_lid": height,
+                 "extruder_clearance_dist_to_rod": up(g["gantry_far_edge"])},
+    }
+
+
+def apply_toolhead_clearance(ss, data):
+    """The master's by-object clearances, in its SuperSlicer dialect, on the base printer.
+
+    Every printer inherits them from *SV Zero Base*; none sets its own.
+    PrusaSlicer's radius differs and ps_dialect writes it; emit_orca_vendor
+    writes Orca's. Returns the number of keys changed.
+    """
+    base = ss.get("printer:*SV Zero Base*")
+    if base is None:
+        raise SystemExit("toolhead clearance: no printer:*SV Zero Base* section")
+    keys = toolhead_clearances(data)["superslicer"]
+    stray = sorted(sec for sec, kv in ss.items()
+                   if sec.startswith("printer:") and sec != "printer:*SV Zero Base*"
+                   and any(k in kv for k in keys))
+    if stray:
+        raise SystemExit("toolhead clearance: set outside the base printer in %s" % stray)
+    changed = sum(1 for k, v in keys.items() if base.get(k) != v)
+    base.update(keys)
+    return changed
+
+
 def apply_hotend_sensor(ss, data):
     """Rebase the Sovol-derived nozzle temperatures onto Klipper's PT1000 curve.
 
@@ -1638,30 +1844,14 @@ PS_RATIO_FROM_PCT = ("bridge_flow_ratio",)
 # slicers now emit identical first layers.
 PS_SPEED_FROM_DEFAULT_PCT = ()
 
-# first_layer_speed is a MULTIPLIER, not a reference to a base: both slicers
-# document the percentage as scaling "the current speed" / "the default speeds"
-# per feature, so 10.5% means every first-layer move runs at a tenth of its own
-# speed. The catch-all in ps_absolutise_speeds would resolve it against
-# default_speed and flatten the whole first layer to one number -- which made
-# the external perimeter the FASTEST thing on the layer instead of the slowest.
-# Measured both ways on 2026-09-01; as a percentage PrusaSlicer and SuperSlicer
-# emit an identical first layer.
-# first_layer_speed stays a percentage, deliberately.
-#
-# PrusaSlicer and SuperSlicer both read it as a per-feature MULTIPLIER, which
-# gives a GRADED first layer: every feature keeps its ratio to the others, so
-# the external perimeter stays slower than the internal one exactly as it does
-# on every other layer. Orca has one absolute field and cannot express that.
-#
-# Absolutising it to a flat 24.5 mm/s was tried on 2026-09-07 to make all three
-# identical, and reverted the same day: matching the weakest dialect throws away
-# a control the other two have, which is lowest-common-denominator rather than
-# consistency. Orca instead approximates the curve with the two fields it does
-# have -- see ORCA_FIRST_LAYER.
-#
-# The 1.575 mm/s that started all this was never this key's fault. It was an
-# unpinned small_perimeter_speed handing the multiplier a 15 mm/s base.
-PS_KEEP_PERCENT = ("first_layer_speed",)
+# Percentages ps_absolutise_speeds leaves as they are. WAS first_layer_speed,
+# kept as a 10.5% per-feature multiplier from 2026-09-01 so the first layer
+# stayed graded, and empty since 2026-12-26: the first layer is set by
+# apply_first_layer as absolute speeds from volumetric rates, the same in every
+# dialect, so nothing is left for a dialect to reinterpret. Kept as the
+# mechanism. The 1.575 mm/s first layer that started the multiplier's history
+# was an unpinned small_perimeter_speed, not the multiplier.
+PS_KEEP_PERCENT = ()
 
 # The baseline fan speed has three names and every one of the three slicers uses
 # a different one. Verified against the installed binaries on 2026-09-01, not
@@ -2206,8 +2396,8 @@ ACCEL_REFERENCE = {
 def resolve_speeds(flat, *, round_output=True):
     """Evaluate the full speed and acceleration chains before rounding to tenths.
 
-    Orca requests unrounded values because its first-layer approximation still
-    needs to multiply them. Its emitter rounds after that final calculation.
+    Unrounded on request, for a caller that computes further from them (the
+    Orca emitter, apply_first_layer) and rounds after its own last step.
     """
     out, pending = dict(flat), True
     computed = set()
@@ -2285,19 +2475,10 @@ def orca_absolutise(doc, flat, nozzle):
         except ValueError:
             return default
     accel, speed = num("default_acceleration"), num("default_speed")
-    # ORCA APPROXIMATES A CURVE IT CANNOT EXPRESS.
-    #
-    # first_layer_speed is a per-feature multiplier in PS/SS, so their first
-    # layer is GRADED -- each feature keeps its ratio to the others. Orca has two
-    # absolute fields and no multiplier, so it cannot do that. The answer is to
-    # match the multiplier's OUTPUT on the features Orca's two fields actually
-    # govern, not to flatten the other two down to Orca's limit: resolving
-    # against default_speed would put Orca at 24.5 where PS/SS run 13.8-16.7.
-    #
-    # Briefly flattened all three on 2026-09-07 and reverted the same day.
-    # Matching the weakest dialect is lowest-common-denominator, not consistency.
-    ORCA_FIRST_LAYER = {"initial_layer_speed": num("perimeter_speed"),
-                        "initial_layer_infill_speed": num("solid_infill_speed")}
+    # The first layer arrives absolute (apply_first_layer), through the keymap:
+    # initial_layer_speed and initial_layer_infill_speed. Until 2026-12-26 it
+    # was a multiplier, and this approximated it from perimeter and solid
+    # infill speeds.
     n = 0
     for k, v in list(doc.items()):
         if k in ORCA_PCT_OK or not isinstance(v, str) or not v.strip().endswith("%"):
@@ -2310,10 +2491,6 @@ def orca_absolutise(doc, flat, nozzle):
             doc[k] = computed_motion(pct / 100.0 * accel)
         elif k == "initial_layer_print_height":
             doc[k] = "%g" % (pct / 100.0 * float(nozzle))
-        elif k in ORCA_FIRST_LAYER and ORCA_FIRST_LAYER[k]:
-            # Orca rejects first-layer speeds below 1 mm/s. Large-nozzle
-            # Strength presets reach that floor after flow scaling.
-            doc[k] = computed_motion(max(1.0, pct / 100.0 * ORCA_FIRST_LAYER[k]))
         elif k.endswith("_speed") and speed:
             doc[k] = computed_motion(pct / 100.0 * speed)
         elif k == "bridge_flow":
@@ -2433,16 +2610,6 @@ def emit_orca(model, ss, keymap, out_dir):
         # object labelling -- which PURGE_LINE needs to find the print, and which
         # Sovol's own BED_MESH_CALIBRATE ADAPTIVE=1 needs to be adaptive at all.
         doc["exclude_object"] = "1"
-        # Orca splits the first layer into two absolute fields where PS/SS have
-        # one multiplier. `initial_layer_speed` arrives through the keymap;
-        # `initial_layer_infill_speed` cannot, because the emitter inverts
-        # `mapped` and two Orca keys pointing at one PS/SS key silently drops
-        # the first. Written here instead, from the same percentage.
-        # Without it Orca falls back to its own 60 mm/s default and prints a
-        # first layer 2.4x faster than the other two slicers.
-        fls = str(flat.get("first_layer_speed", "")).strip()
-        if fls.endswith("%") and not flat.get("first_layer_infill_speed", "0").strip("0. "):
-            doc["initial_layer_infill_speed"] = fls
         widths_to_mm(doc, noz)
         orca_percent_to_ratio(doc, keymap)
         orca_absolutise(doc, flat, noz)
@@ -2996,12 +3163,10 @@ def emit_orca_vendor(model, ss, out_dir):
         rlc = flatten(ss, "printer:SV Zero %sn" % noz).get("retract_layer_change")
         if rlc is not None:
             m["retract_when_changing_layer"] = [str(rlc)]
-        # By-object clearances, the same split. The lid height stays Sovol's.
-        printer = flatten(ss, "printer:SV Zero %sn" % noz)
-        for ps_key, orca_key in (("extruder_clearance_radius", "extruder_clearance_radius"),
-                                 ("extruder_clearance_height", "extruder_clearance_height_to_rod")):
-            if printer.get(ps_key) is not None:
-                m[orca_key] = str(printer[ps_key])
+        # By-object clearances, on each machine: Orca's five, from
+        # source/toolhead-clearance.json. Sovol's fdm_machine_common still
+        # carries its 140 mm lid; every machine here overrides it.
+        m.update(toolhead_clearances(load("toolhead-clearance.json"))["orca"])
         # Repeat this on each concrete preset as well as the inherited root.
         # Explicit --load-settings slicing does not resolve the vendor root,
         # and the one-filament constraint must survive that supported path.
@@ -3272,7 +3437,17 @@ def main():
     print("  applied SV08 MAX toolhead values to %d (8M) presets" % done["8m"])
     print("  applied upstream Orca nozzle temperatures and flow caps to %d Brass/Steel presets"
           % done["nozzle"])
+    print("  applied toolhead clearances: %d keys" % done["clearance"])
     print("  applied machine modes: %d keys (%s)" % (done["modes"], ", ".join(sorted(modes(model))) or "none"))
+    nfl, flrep = done["first_layer"]
+    capped = collections.defaultdict(set)
+    for r in flrep:
+        if r[5] < 1:
+            m = re.search(r"(\d\.\d+)n - [\d.]+mm \((\w+)\)", r[0])
+            capped[mode_of(model, m.group(2))[0] or "standard"].add(float(m.group(1)))
+    print("  applied first-layer model: %d keys; flow-capped: %s" % (nfl, "; ".join(
+        "%s %s" % (k, ", ".join("%g" % x for x in sorted(v))) for k, v in sorted(capped.items()))
+        or "nowhere"))
     np_ = emit_physical_printers(model, ss)
     print("  emitted %d physical printers" % np_)
 

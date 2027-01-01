@@ -231,7 +231,7 @@
     "Filament volumetric caps, per-tier speed ceilings and the (process, filament-assumption) pairing are deliberately NOT modelled yet. Recorded in docs/STATUS.md: both published anchors already ask for speeds their own filament forbids (stock 350/400/500 against a 262 mm/s ceiling; speedBenchy 500 against 400). Revisit before publishing any tier that advertises a speed."
   ],
   "speed_model": {
-    "_why": "Every tier speed is a ratio of one number per tier, so the ramp is driven by `base_speed` alone and cannot go backwards or drift out of proportion. The ratios were derived from the existing Fine/Optimal/Draft bases, which already agreed to within rounding: perimeter 45/66, 52/76, 69/100 = 68%; gap 59%; bridge 50%; first layer 10.5%. Standard disagreed on every row and is corrected.",
+    "_why": "Every tier speed is a ratio of one number per tier, so the ramp is driven by `base_speed` alone and cannot go backwards or drift out of proportion. The ratios were derived from the existing Fine/Optimal/Draft bases, which already agreed to within rounding: perimeter 45/66, 52/76, 69/100 = 68%; gap 59%; bridge 50%. Standard disagreed on every row and is corrected. The first layer was a 10.5% multiplier here until 2026-12-26; it is now its own model, first_layer below.",
     "_reference_chain": "SuperSlicer resolves these against each other, not all against base_speed: external is a % of perimeter, solid a % of infill, top a % of solid. See PCT_REFERENCE in tools/generate.py.",
     "base_speed": {
       "Fine": 66,
@@ -246,8 +246,7 @@
       "infill_speed": "100%",
       "solid_infill_speed": "68%",
       "gap_fill_speed": "59%",
-      "bridge_speed": "50%",
-      "first_layer_speed": "10.5%"
+      "bridge_speed": "50%"
     },
     "ratios_of_other": {
       "external_perimeter_speed": "83%",
@@ -261,6 +260,26 @@
     "_answer": "We are not the first: PrusaSlicer models exactly this split and has since long before us. Print settings -> Speed -> Max volumetric speed is documented as the hotend's capability; Filament settings -> Advanced -> Max volumetric speed is the material's; the lower of the two wins, and 0 disables that one. So the tidy separation exists.",
     "_the_real_untidiness": "The machine limit lives in the PROCESS profile, not the printer profile. That is genuinely misplaced -- it must be repeated in every process, and setting it to 0 to 'not bother' silently disables the machine ceiling. Tom's Print Garden's bundle has max_volumetric_speed = 0 in its only process, which is also what produced the F0 start-gcode bug sebastianha traced. Orca is worse: no process-level field at all.",
     "_consequence_for_draft": "Standard does NOT need hand-capping. The clamp is applied per feature by the slicer: features already under the ceiling are untouched, and only those exceeding it are slowed. So authoring Standard at stock's speeds with an honest volumetric pair produces exactly the requested behaviour -- the fastest extrusion type lands on the ceiling, everything else keeps its proportion. tomb16_ (Discord, 2024-10-21): 'Orca is smart enough to not exceed the flow rate so it will cap the speed... No problems are caused by hitting this limit.'"
+  },
+  "first_layer": {
+    "_why": "The first layer is set as volumetric rates, not as a share of the tier's speeds (operator, 2026-12-26). The 10.5% multiplier it replaces scaled each feature's own speed, so the first layer followed the flow model down: 13.8 mm/s on the 0.4's outer wall and 1.1 on the 1.4's. A first-layer patch test in ABS at 271 C showed no gaps, curl or release difference from 1.5 to 14 mm3/s, so the first layer is not melt-limited at these rates and is chosen on adhesion and motion.",
+    "wall_flow": 4.6,
+    "_wall_flow_why": "mm3/s for walls, brim and skirt on the reference bead. The value most vendors ship for a 0.4 first layer (Bambu, Qidi, Voron, Elegoo).",
+    "infill_flow": 9.6,
+    "_infill_flow_why": "mm3/s for first-layer infill on the reference bead, about twice the walls, as those vendors run it.",
+    "width": "125%",
+    "_width_why": "First-layer line width as a share of the nozzle (operator, 2026-12-26: 0.50 x 0.25 on the 0.4, then 125% for every nozzle). It was 105%. A wider bead at the same height spreads further and grips more; at the same flow it runs slower, so first-layer time does not change.",
+    "reference_bead": {
+      "nozzle": 0.4,
+      "width": 0.5,
+      "height": 0.25
+    },
+    "_reference_bead_why": "The rates are the 0.4's, on its first-layer bead: 4.6 and 9.6 mm3/s over 0.1116 mm2 are 41.2 and 86.0 mm/s.",
+    "anchor_tier": "Standard",
+    "_anchor_tier_why": "The rates are Standard's, the tier the corner test of 2026-12-26 printed: ABS, no brim, no corner lift. Every other tier runs them scaled by its flow_utilisation over Standard's (operator, 2026-12-26: \"accelerations - and flows - should still be proportional to profile quality\"): Fine 0.5, Optimal and Strength 0.7, Standard and Draft 1.0, Precision 1.0 of its own reference_flow.",
+    "_scaling": "Every preset runs the reference bead's speeds on its own first-layer bead, so the flow grows with the bead section (about nozzle squared) and the 0.8-1.4 stop crawling. Where the infill flow would pass the tier's reference_flow (flow_model; 21 for every standard tier, the Precision mode's 2 scaled with the bore), walls and infill are scaled down together so their ratio holds, as the flow model does for the other features. Then each is capped at the preset's own speed for the same feature (walls at its outer and inner walls, infill at its solid infill), so no first-layer feature runs faster than on any other layer; SuperSlicer reads absolute first-layer speeds as maxima and would apply that cap itself, so the cap also keeps the four dialects identical. Before both, each tier's rates are scaled by its flow_utilisation over the anchor tier's, so the first layer keeps the same proportion to the tier as every other feature. The slicers' filament max_volumetric_speed still caps a slower filament at slice time.",
+    "_purge": "PURGE_LINE runs at the first layer's wall rate, capped by the filament's VOL_MAX. The start G-code passes the print preset's own first-layer speed, width and height (FL_SPEED, FL_W, FL_H) as plain [name] placeholders, and the macro computes the rate on PrusaSlicer's bead section, so the ring follows the tier and the nozzle. PrusaSlicer 3 resolves no spelling of first_layer_speed in custom G-code, so its bundle reads first_layer_perimeter_speed, and PrusaSlicer 2 reads first_layer_speed_over_raft, set to the wall speed, which a 2.x project migrated to PS3 also resolves (generate.py PS2_FL_SPEED; 3.0.0-beta1, 2026-12-26). Until 2026-12-26 the rate was written per printer through nozzle_diameter, because a {} expression can't read a value that is a scalar in 2.9 and a per-tool vector in 3 (generate.py ps_dialect).",
+    "_acceleration": "accel_model first_layer_rule: first_layer_acceleration in proportion to each tier's outer wall, anchored on Standard's 1000 (operator, 2026-12-26)."
   },
   "flow_model": {
     "_why": "A tier's speeds cannot be a single set of numbers, because volumetric demand is speed x line width x layer height and both width and layer scale with nozzle. At one infill speed the demand runs 7.9 mm3/s on a 0.2 nozzle and 157 on a 1.0. So the TIER carries ratios and each PRESET carries a default_speed derived from its own geometry.",
@@ -356,6 +375,12 @@
       "travel": "travel_acceleration"
     },
     "internal_bridge": "50%",
+    "first_layer_rule": {
+      "anchor_tier": "Standard",
+      "anchor": 1000,
+      "of": "outer",
+      "_why": "first_layer_acceleration = 1000 x the tier's outer-wall acceleration / Standard's (2875), for every tier without its own first_layer target: Fine 348, Optimal and Strength 907, Standard 1000, Draft 4000 (operator, 2026-12-26: proportional to profile quality). 1000 is what the corner test of 2026-12-26 ran on Standard with no corner lift; 0.348 of the outer wall, against 0.375 in Sovol's SV08 0.2 preset (3000 of 8000), which the small nozzles keep through motion_anchor. Draft's 4000 is untested. Precision keeps Prusa's proportions, its own target. The tiers' first-layer targets were 261, 261, 288 and 1000, by-products of re-anchoring, and kept 105 mm/s from being reached on a first-layer line."
+    },
     "tiers": {
       "Fine": {
         "default": 2000,
@@ -365,9 +390,8 @@
         "infill": 4000,
         "top": 1333,
         "bridge": 1000,
-        "first_layer": 261,
         "travel": 4000,
-        "_anchor": "Prusa Core One 0.4 STRUCTURAL (PrusaResearch.ini, PrusaSlicer 2.9.6) scaled by 2/3 so its 6000 infill peak is 4000 (operator, 2026-10-14); every feature keeps its proportion. First layer 261 rather than 333: the scaled value went above Optimal's, and the ladder may not go backwards. Travel 4000, the same ceiling."
+        "_anchor": "Prusa Core One 0.4 STRUCTURAL (PrusaResearch.ini, PrusaSlicer 2.9.6) scaled by 2/3 so its 6000 infill peak is 4000 (operator, 2026-10-14); every feature keeps its proportion. First layer from first_layer_rule since 2026-12-26 (was 261 rather than 333, where the scaled value went above Optimal's). Travel 4000, the same ceiling."
       },
       "Optimal": {
         "default": 5217,
@@ -377,7 +401,6 @@
         "infill": 6000,
         "top": 1438,
         "bridge": 2609,
-        "first_layer": 261,
         "travel": 5000,
         "_anchor": "Scaled by 6000/11500 so the 11500 infill peak is 6000, the Y axis's measured shaper limit (Zero2 MZV sweep, notes/kb/input-shaping.md; operator, 2026-10-14); every feature keeps its proportion. Top 1438 rather than 1565: the scaled value went above Standard's, and the ladder may not go backwards. Was 10000 default and 11500 infill, the X limit."
       },
@@ -389,7 +412,6 @@
         "infill": 11500,
         "top": 1438,
         "bridge": 5750,
-        "first_layer": 288,
         "travel": 5000,
         "_anchor": "Sovol's stock Zero process scaled by 11500/40000 so its 40000 peak is 11500, the X axis's measured shaper limit (operator, 2026-10-14); every feature keeps stock's proportions. Standard was stock verbatim until then."
       },
@@ -401,7 +423,6 @@
         "infill": 40000,
         "top": 5000,
         "bridge": 20000,
-        "first_layer": 1000,
         "travel": 5000,
         "_anchor": "Just above stock: the outer wall at the X recommendation (11500), the inner wall in stock's 83.3% proportion, everything else at stock. Sovol's speedBenchy itself asks 40000 on every wall; that lives on in the hidden SpeedBenchy reference tier, not as a published tier."
       },

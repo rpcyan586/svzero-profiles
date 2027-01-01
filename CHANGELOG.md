@@ -2,6 +2,95 @@
 
 ## Unreleased
 
+### Changed: the first layer is set by flow, on a wider line
+
+- **Rates, not a share of the tier's speeds.** Walls, brim and skirt run at
+  4.6 mm³/s and first-layer infill at 9.6 mm³/s on the 0.4. It was 10.5% of
+  each feature's own speed: 13.8 mm/s on the 0.4's outer wall and 1.1 mm/s on
+  the 1.4's.
+- **The first-layer line is 125% of the nozzle, up from 105%.** It's
+  0.50 × 0.25 mm on the 0.4, with the height unchanged.
+- **On the 0.4 Standard** the first layer runs walls at 41.2 mm/s and infill
+  at 86.0 mm/s. In ABS at 271 °C a patch test showed no gaps, curl or change
+  in release anywhere from 1.5 to 14 mm³/s, and sharp-cornered ABS parts with
+  no brim didn't lift.
+- **The other tiers keep their proportion.** Their rates scale by the same
+  share of flow each tier uses for its other features: Fine 0.5, Optimal and
+  Strength 0.7, Draft 1.0. On the 0.4 that's walls at 20.6 mm/s on Fine,
+  28.9 on Optimal and 41.2 on Draft. Precision stays under its own 2 mm³/s.
+- **Other nozzles get the same speeds on their own line**, so the flow grows
+  with the nozzle. Two caps apply:
+  - the tier's reference flow (21 mm³/s; Precision's 2, scaled with the
+    nozzle). Walls and infill are scaled down together when infill would
+    pass it.
+  - each feature's own speed on the other layers. No first-layer feature runs
+    faster than it does elsewhere. This binds from the 0.6 up.
+- **The 0.8–1.4 no longer crawl.** The 1.4's first-layer walls run 7.4 mm/s,
+  up from 1.1.
+- **Absolute speeds read the same in all four slicers.** PrusaSlicer 2 and 3,
+  SuperSlicer and OrcaSlicer were sliced and lay the same first layer.
+  OrcaSlicer's skirt now runs at the first-layer wall speed instead of its
+  50 mm/s default.
+- **The purge runs at the first layer's wall rate.** The start G-code passes
+  the print profile's first-layer speed, width and height to `PURGE_LINE`
+  (`FL_SPEED`, `FL_W`, `FL_H`), which works out the rate and never goes above
+  the filament's maximum. So the ring follows the tier and the nozzle: 4.6
+  mm³/s on the 0.4 Standard, 2.3 on Fine. With PLA it ran 11.2 mm³/s, held
+  only by the macro's 25 mm/s ceiling. Update the macro pack with the
+  profiles: an older `PURGE_LINE` ignores these and purges as before.
+  - PrusaSlicer 2 reads the speed from `first_layer_speed_over_raft`, which
+    the profiles set to the first-layer wall speed. PrusaSlicer 3 can't read
+    `first_layer_speed` in custom G-code, and a 2.x project opened there keeps
+    its G-code, so that's the one both resolve. If you change
+    `first_layer_speed` by hand in PrusaSlicer 2, change that one too.
+- **First-layer acceleration follows each tier's outer wall.** Standard runs
+  1000 mm/s², as tested, and the rest keep the same ratio: Fine 348, Optimal
+  and Strength 907, Draft 4000. They were 261, 261, 288 and 1000, low enough
+  that 86 mm/s took 13 mm to reach on Standard. Precision and the 0.2–0.3
+  keep theirs. Draft's 4000 hasn't been printed.
+
+### Changed: `START_PRINT` meshes the whole bed
+
+- **It meshed only the objects.** Sovol's `BED_MESH_CALIBRATE` asks for an
+  adaptive mesh in every firmware, 1.3.8 to 1.4.7. Past a mesh Klipper holds
+  Z at the nearest edge, and the purge ring, skirt and brim all lie past it.
+  On a plate that falls toward the front right, that laid a ring up to
+  0.13 mm high, with gaps between its rings.
+- **A full-bed scan takes 13 s, against 10 s for a typical part's outline**,
+  at the same point spacing. A partial mesh only skips area.
+- **Set `variable_mesh_area: "adaptive"` in `START_PRINT`** to go back. The
+  full mesh is saved as profile `svzero-print`, so a mesh you saved as
+  `default` isn't overwritten. It calls the base command directly, so
+  1.4.6+'s wrapper no longer re-homes or recalibrates around it.
+### Fixed: by-object clearances measured from the Zero, per slicer
+
+- **Orca could print a tall object where the gantry passes over it.** Sovol's
+  140 mm "height to lid" let any object but the last rise past the Zero's
+  gantry, 43.7 mm above the nozzle, if it stood in another row. Two 50 mm
+  cubes, the rear one printed first and 40 mm behind the other, sliced; the
+  gantry would have met the rear cube while the front one printed. Orca now
+  keeps every object but the last under the gantry and refuses that layout.
+- **The numbers come from Sovol's CAD**, not the SV08's shared 65 mm radius
+  and 36 mm height. The toolhead, with the outer cover Sovol's toolhead STEP
+  leaves out, and the gantry are measured from the full-printer STEP in
+  `source/toolhead-clearance.json`, and the generator derives each slicer's
+  values from them. Radii round up, heights down.
+- **Each slicer gets what its own collision model needs:**
+  - **SuperSlicer:** radius 47 and height 43 (were 65 and 36). Objects stand
+    47 mm apart, and all but the last may be 43 mm tall.
+  - **OrcaSlicer:** radius 47, nozzle height 2.4, rod and lid 43, rod
+    distance 50 (were 65, Orca's 2.5, 36, 140 and Orca's 40). Orca's row rule
+    is symmetric about an object, and the Zero's gantry is behind the nozzle,
+    so only a lid at the rod's height is safe.
+  - **PrusaSlicer 2.9 and 3.0:** radius 65 (unchanged) and height 43 (was
+    36). PrusaSlicer treats the toolhead as a square that must hold all of it,
+    up to the extruder knob 64 mm behind the nozzle. A closer fit needs an
+    entry in PrusaSlicer's own gantry data, which a profile cannot add.
+- **Only printing one object at a time uses these.** Checked by slicing two
+  cubes either side of each limit: SuperSlicer and Orca refuse exactly the
+  layouts they should. PrusaSlicer reads the values but reports conflicts only
+  in its GUI.
+
 ### Changed: the ZIP's macro folder is `macro-pack/`
 
 - **It was `optional-macros/`.** The name told users the pack could be

@@ -62,8 +62,6 @@ values:
   parking_pos_retraction: 92.0
   pause_print_gcode: PAUSE
   remaining_times: true
-  extruder_clearance_radius: 65.0
-  extruder_clearance_height: 36.0
   silent_mode: false
   single_extruder_multi_material: false
   thumbnails: 32x32,300x300
@@ -76,6 +74,8 @@ values:
   printer_technology: FFF
   printer_notes: SV Zero (Klipper). Place svzero_bed.stl and svzero_bed.svg where SuperSlicer can find
     them.
+  extruder_clearance_radius: 65.0
+  extruder_clearance_height: 43.0
 variants:
 - condition: printer.base_model == "SVZERO" and !printer.precision
   id: H1lMuwPT+gAnDin0FtwBiw
@@ -327,10 +327,15 @@ variants:
 
       ;  See notes/kb/purge-lines.md.
 
+      ;  FL_SPEED, FL_W and FL_H are the first layer''s speed, width and height:
+
+      ;  the ring runs at their wall rate, under VOL_MAX.
+
       M109 S[first_layer_temperature]
 
-      PURGE_LINE VOL_MAX=[filament_max_volumetric_speed] FIL_D=[filament_diameter] NOZZLE=[nozzle_diameter]
-      CLEAR={skirt_distance + skirts * first_layer_extrusion_width[initial_tool] + 2}
+      PURGE_LINE FL_SPEED=[first_layer_perimeter_speed] FL_W=[first_layer_extrusion_width] FL_H=[first_layer_height]
+      VOL_MAX=[filament_max_volumetric_speed] FIL_D=[filament_diameter] NOZZLE=[nozzle_diameter] CLEAR={skirt_distance
+      + skirts * first_layer_extrusion_width[initial_tool] + 2}
 
       SET_PRINT_STATS_INFO TOTAL_LAYER={total_layer_count}'
     printer_model: SV Zero
@@ -607,10 +612,15 @@ variants:
 
       ;  See notes/kb/purge-lines.md.
 
+      ;  FL_SPEED, FL_W and FL_H are the first layer''s speed, width and height:
+
+      ;  the ring runs at their wall rate, under VOL_MAX.
+
       M109 S[first_layer_temperature]
 
-      PURGE_LINE VOL_MAX=[filament_max_volumetric_speed] FIL_D=[filament_diameter] NOZZLE=[nozzle_diameter]
-      CLEAR={skirt_distance + skirts * first_layer_extrusion_width[initial_tool] + 2}
+      PURGE_LINE FL_SPEED=[first_layer_perimeter_speed] FL_W=[first_layer_extrusion_width] FL_H=[first_layer_height]
+      VOL_MAX=[filament_max_volumetric_speed] FIL_D=[filament_diameter] NOZZLE=[nozzle_diameter] CLEAR={skirt_distance
+      + skirts * first_layer_extrusion_width[initial_tool] + 2}
 
       SET_PRINT_STATS_INFO TOTAL_LAYER={total_layer_count}'
     printer_model: SV Zero Precision
