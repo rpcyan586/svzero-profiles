@@ -264,6 +264,8 @@ def check(path):
         "temperature_sensor chamber_temp": Mock(temperature=30.0),
         "temperature_sensor Toolhead_Temp": Mock(temperature=30.0),
         "fan_generic " + exhaust_fan: Mock(speed=0.0, rpm=1500.0),
+        # The curtain, which the shared fan guard watches for the cooldown.
+        "fan_generic fan2": Mock(speed=0.0, rpm=0.0),
         # total_duration: _BRUSH_MARK_DONE subtracts it from the stamp
         # CLEAN_NOZZLE took at its start, to report how long the wipe ran.
         "print_stats": Mock(state="standby", filename="job.gcode",
@@ -774,6 +776,16 @@ def check(path):
                  {"temperature_sensor chamber_temp": Mock(temperature=26.0),
                   "heater_bed": Mock(temperature=60.0, target=0.0),
                   "heater_generic chamber_heater": Mock(temperature=26.0, target=40.0)}),
+                # The fan guard (2027-01-01): a chamber 8 C over target latches the
+                # cooling floor, so a stall there raises ch_minfan. A hot nozzle
+                # with only the ventilation floor raises ch_vent_floor instead.
+                ("hot-latches", params, "", {"active_floor": 0.14}, {},
+                 {"temperature_sensor chamber_temp": Mock(temperature=40.0),
+                  "gcode_macro _FAN_GUARD": Mock(dict(settings["gcode_macro _FAN_GUARD"],
+                                                      exhaust_armed=1, exhaust_owner="chamber"))}),
+                ("vent-only", params, "", {"active_floor": 0.14}, {"temperature": 250.0, "target": 250.0},
+                 {"temperature_sensor chamber_temp": Mock(temperature=28.0),
+                  "save_variables": Mock(variables=Mock(ch_target=32.0, ch_kp=0.15, ch_vent_floor=0.11))}),
             ]
         # These pass None for params: klipper_params derives them from the raw
         # command line below, the way the dispatcher actually would.
@@ -873,6 +885,11 @@ def check(path):
                         estimated_print_time=123.456,
                         axis_minimum=Mock(x=0.0, y=0.0, z=0.0),
                         axis_maximum=Mock(x=200.0, y=200.0, z=250.0))
+
+        def saved_too(patch, **sv):
+            """A cool() patch with more save_variables, e.g. a guard-raised floor."""
+            patch["save_variables"]["variables"].update(sv)
+            return patch
 
         def cool(ch=None, bed_temp=None, bed_power=0.0, **kw):
             """A _COOL_STATE mid-ramp on the PC policy: 110/60 to 35 at 2.5.
@@ -1058,6 +1075,133 @@ def check(path):
                  dict(vent(0.11), **{"gcode_macro _COOL_STATE": Mock(active=1, phase=1)})),
             ]
 
+        elif s.startswith("gcode_macro _FAN_GUARD") or s == "gcode_macro _CH_FAN_HOOK":
+            # THE SHARED FAN STALL GUARD (2027-01-01). Every scenario starts
+            # from the state the file declares and names what it changes, so
+            # each ladder step is rendered from the state that reaches it.
+            def fg(**kw):
+                base = dict(settings.get("gcode_macro _FAN_GUARD", {}))
+                base.update(exhaust_fan=exhaust_fan, curtain_fan="fan2")
+                base.update(kw)
+                return Mock(base)
+            def guard(state, fans=None, sv=None):
+                patch = {"gcode_macro _FAN_GUARD": state}
+                for name, (speed, rpm) in (fans or {}).items():
+                    patch["fan_generic " + name] = Mock(speed=speed, rpm=rpm)
+                saved = {"ch_target": 32.0}
+                saved.update(sv or {})
+                patch["save_variables"] = Mock(variables=Mock(saved))
+                return patch
+            ex = exhaust_fan
+            on = dict(exhaust_armed=1, exhaust_owner="chamber")
+            cu = dict(curtain_armed=1, curtain_owner="cooldown")
+            if s == "gcode_macro _FAN_GUARD_ARM":
+                scenarios = [
+                    ("exhaust", None, "ROLE=exhaust OWNER=chamber HOOK=_CH_FAN_HOOK", {}, {}, guard(fg())),
+                    ("curtain", None, "ROLE=curtain OWNER=cooldown", {}, {}, guard(fg())),
+                    ("bad-role", None, "ROLE=heater OWNER=x", {}, {}, guard(fg())),
+                ]
+            elif s == "gcode_macro _FAN_GUARD_DISARM":
+                scenarios = [
+                    ("owner-match", None, "ROLE=curtain OWNER=cooldown", {}, {}, guard(fg(**cu))),
+                    ("other-owner-kept", None, "ROLE=exhaust OWNER=cooldown", {}, {},
+                     guard(fg(exhaust_armed=1, exhaust_owner="vent"))),
+                ]
+            elif s == "gcode_macro _FAN_GUARD_SET":
+                scenarios = [
+                    ("unarmed", None, "ROLE=curtain SPEED=0.3", {}, {}, guard(fg())),
+                    ("start-from-off", None, "ROLE=exhaust SPEED=0.14 FLOOR=0.14 FLOOR_VAR=ch_minfan", {}, {},
+                     guard(fg(**on))),
+                    ("lift-holds", None, "ROLE=exhaust SPEED=0.14", {}, {},
+                     guard(fg(exhaust_out=0.15, exhaust_lift=0.16, **on))),
+                    ("parked-in-pulse", None, "ROLE=exhaust SPEED=0.14", {}, {},
+                     guard(fg(exhaust_launching=1, exhaust_pending=0.15, exhaust_lift=0.15, **on))),
+                    ("fault-holds-full", None, "ROLE=exhaust SPEED=0.3", {}, {},
+                     guard(fg(exhaust_fault=1, exhaust_out=1.0, **on))),
+                    ("zero-cancels-pulse", None, "ROLE=exhaust SPEED=0", {}, {},
+                     guard(fg(exhaust_launching=1, exhaust_pending=0.15, **on))),
+                ]
+            elif s == "gcode_macro _FAN_GUARD_TICK":
+                scenarios = [
+                    ("idle", None, "", {}, {}, guard(fg())),
+                    ("exhaust-armed", None, "", {}, {}, guard(fg(**on))),
+                ]
+            elif s == "gcode_macro _FAN_GUARD_CHECK":
+                run = dict(exhaust_out=0.14, **on)
+                scenarios = [
+                    ("idle", None, "ROLE=exhaust", {}, {},
+                     guard(fg(exhaust_health=1, **on), {ex: (0.0, 0.0)})),
+                    ("grace", None, "ROLE=exhaust", {}, {},
+                     guard(fg(exhaust_grace=2, **run), {ex: (0.14, 0.0)})),
+                    ("second-low-sample", None, "ROLE=exhaust", {}, {},
+                     guard(fg(exhaust_low=1, **run), {ex: (0.14, 100.0)})),
+                    ("third-low-sample", None, "ROLE=exhaust", {}, {},
+                     guard(fg(exhaust_low=2, **run), {ex: (0.14, 100.0)})),
+                    ("turning", None, "ROLE=exhaust", {}, {},
+                     guard(fg(exhaust_low=1, **run), {ex: (0.14, 1900.0)})),
+                    ("cleared-after-restart", None, "ROLE=exhaust", {}, {},
+                     guard(fg(exhaust_step=2, exhaust_ok=29, exhaust_health=1,
+                              **dict(run, exhaust_out=0.17)), {ex: (0.17, 2100.0)})),
+                    ("external-off", None, "ROLE=exhaust", {}, {},
+                     guard(fg(**run), {ex: (0.0, 0.0)})),
+                    ("off-below-judged", None, "ROLE=exhaust", {}, {},
+                     guard(fg(exhaust_reasserted=1, exhaust_low=2, **run), {ex: (0.0, 0.0)})),
+                    ("no-tach", None, "ROLE=curtain", {}, {},
+                     guard(fg(curtain_out=0.16, **cu), {"fan2": (0.16, None)})),
+                    ("implausible-tach", None, "ROLE=exhaust", {}, {},
+                     guard(fg(**run), {ex: (0.14, 20000.0)})),
+                ]
+            elif s == "gcode_macro _FAN_GUARD_STALL":
+                floor = dict(exhaust_floor=0.14, exhaust_floor_var="ch_minfan", **on)
+                scenarios = [
+                    ("floor-step1", None, "ROLE=exhaust RPM=0", {}, {},
+                     guard(fg(exhaust_out=0.14, **floor), sv={"ch_minfan": 0.14})),
+                    ("floor-step2", None, "ROLE=exhaust RPM=0", {}, {},
+                     guard(fg(exhaust_out=0.15, exhaust_step=1, exhaust_base=0.14,
+                              **dict(floor, exhaust_floor=0.15)), sv={"ch_minfan": 0.15})),
+                    ("near-full-step3", None, "ROLE=exhaust RPM=0", {}, {},
+                     guard(fg(exhaust_out=0.17, exhaust_step=2, exhaust_base=0.14,
+                              **dict(floor, exhaust_floor=0.17)), sv={"ch_minfan": 0.17})),
+                    ("full-step4", None, "ROLE=exhaust RPM=0", {}, {},
+                     guard(fg(exhaust_out=0.99, exhaust_step=3, exhaust_base=0.14,
+                              exhaust_lift=0.99, **floor), sv={"ch_minfan": 0.17})),
+                    # An adaptive trial at 0.12 under a known 0.13: step 1 is the
+                    # known floor, which is not a raise, so nothing is saved.
+                    ("trial-falls-back", None, "ROLE=exhaust RPM=0", {}, {},
+                     guard(fg(exhaust_out=0.12, exhaust_hook="_CH_FAN_HOOK",
+                              **dict(floor, exhaust_floor=0.12)), sv={"ch_minfan": 0.13})),
+                    # The chamber PI at 0.5 is not the floor: retry, save nothing.
+                    ("above-floor-no-save", None, "ROLE=exhaust RPM=120", {}, {},
+                     guard(fg(exhaust_out=0.5, **floor), sv={"ch_minfan": 0.14})),
+                    # Already at full, so there is nowhere up to restart to.
+                    ("at-full-faults", None, "ROLE=exhaust RPM=0", {}, {},
+                     guard(fg(exhaust_out=1.0, **floor), sv={"ch_minfan": 0.14})),
+                    ("curtain-floor", None, "ROLE=curtain RPM=0", {}, {},
+                     guard(fg(curtain_out=0.16, curtain_floor=0.16,
+                              curtain_floor_var="cool_curtain_floor", **cu))),
+                ]
+            elif s == "gcode_macro _FAN_GUARD_RELAUNCH":
+                scenarios = [
+                    ("relaunch", None, "ROLE=exhaust", {}, {},
+                     guard(fg(exhaust_launching=1, exhaust_pending=0.15, **on))),
+                    ("cancelled", None, "ROLE=exhaust", {}, {}, guard(fg(**on))),
+                ]
+            elif s == "gcode_macro _FAN_GUARD_STATUS":
+                scenarios = [("report", None, "", {}, {}, guard(fg(**on), {ex: (0.14, 1900.0)}))]
+            elif s == "gcode_macro _CH_FAN_HOOK":
+                hook = "ROLE=exhaust STEP=%d DUTY=%s STALLED=%s AT_FLOOR=%d FLOOR_VAR=%s"
+                scenarios = [
+                    ("trial-fails", None, hook % (1, "0.13", "0.12", 1, "ch_minfan"),
+                     {"trial_active": 1, "recovery_attempts": 0}, {}),
+                    ("known-raised", None, hook % (1, "0.15", "0.14", 1, "ch_minfan"),
+                     {"trial_active": 0, "recovery_attempts": 0}, {}),
+                    ("vent-floor-leaves-adaptive", None, hook % (1, "0.12", "0.11", 1, "ch_vent_floor"),
+                     {"trial_active": 1, "recovery_attempts": 0}, {}),
+                    ("near-full-freezes", None, hook % (3, "0.99", "0.17", 1, "ch_minfan"),
+                     {"trial_active": 0, "recovery_attempts": 2}, {}),
+                    ("full-emergency", None, hook % (4, "1.0", "0.99", 1, "ch_minfan"),
+                     {"trial_active": 0, "recovery_attempts": 3}, {}),
+                ]
         elif s == "gcode_macro _CH_ADAPT_BEGIN":
             # Published defaults since 2026-10-04: nothing saved means the
             # known-good 0.15 floor and no trial. The trial branch is opt-in.
@@ -1426,6 +1570,15 @@ def check(path):
                       **{"toolhead": th_at(22.0),
                          "gcode_macro _COOLDOWN_ASSIST_CFG":
                          Mock(settings["gcode_macro _COOLDOWN_ASSIST_CFG"])})),
+                # The same handover after the fan guard raised the curtain's floor
+                # to 0.18 (cool_curtain_floor): it enters there, and the exhaust
+                # gives back the extra.
+                ("assist-rpm-raised-curtain-floor", params, "", {}, {},
+                 dict(saved_too(cool(b_at=45.0, c_step=0.0, c_rate=0.0, bed_temp=46.2),
+                                cool_curtain_floor=0.18),
+                      **{"toolhead": th_at(22.0),
+                         "gcode_macro _COOLDOWN_ASSIST_CFG":
+                         Mock(settings["gcode_macro _COOLDOWN_ASSIST_CFG"])})),
                 # NO TEMPERATURE GATE (2026-10-13). The same 2 C behind with the
                 # bed at 80 C: the curtain latches all the same. Until today
                 # bed_ceiling 60 kept it off.
@@ -1480,6 +1633,14 @@ def check(path):
             done_job = {"print_stats": Mock(state="complete",
                                             info=Mock(current_layer=None))}
             guard_state = {"running": 1, "adapt_print": 1, "fan_latched": 0}
+            dwell_state = {"running": 1, "adapt_print": 1, "fan_latched": 1,
+                           "last_duty": 0.14, "active_floor": 0.14, "cooling_latched": 1,
+                           "trial_recovered": 0, "floor_dwell": 7, "tach_ok": 1}
+            printing = {"print_stats": Mock(state="printing", info=Mock(current_layer=3)),
+                        "fan_generic " + exhaust_fan: Mock(speed=0.14, rpm=1900.0)}
+            def fg_health(owner, health):
+                return Mock(dict(settings["gcode_macro _FAN_GUARD"], exhaust_armed=1,
+                                 exhaust_owner=owner, exhaust_health=health))
             scenarios = [
                 ("job-complete-no-cooldown", params, "", guard_state, {},
                  dict(done_job, **cool(active=0))),
@@ -1488,6 +1649,13 @@ def check(path):
                 ("cooldown-absent", params, "", guard_state, {},
                  dict(done_job, **{"gcode_macro _COOL_STATE": None,
                                    "gcode_macro _COOLDOWN_CFG": None})),
+                # What the shared fan guard judged, at the active floor mid-print.
+                ("dwell-counts", params, "", dwell_state, {},
+                 dict(printing, **{"gcode_macro _FAN_GUARD": fg_health("chamber", 1)})),
+                ("tach-bad-freezes", params, "", dwell_state, {},
+                 dict(printing, **{"gcode_macro _FAN_GUARD": fg_health("chamber", -1)})),
+                ("guard-not-ours", params, "", dwell_state, {},
+                 dict(printing, **{"gcode_macro _FAN_GUARD": fg_health("cooldown", 1)})),
             ]
         elif s in ("gcode_macro END_PRINT", "gcode_macro CANCEL_PRINT",
                    "gcode_macro _CHAMBER_AUTOSTART"):
@@ -1882,7 +2050,7 @@ def check(path):
             ("gcode_macro _COOLDOWN_TICK", "ramp-tick-clamped-fast"): "UPDATE_DELAYED_GCODE ID=COOLDOWN_TIMER DURATION=2.0",
             ("gcode_macro _COOLDOWN_TICK", "ramp-tick-clamped-slow"): "UPDATE_DELAYED_GCODE ID=COOLDOWN_TIMER DURATION=30.0",
             ("gcode_macro _COOLDOWN_TICK", "ramp-overrun-full"):
-                ["SET_FAN_SPEED FAN=exhaust_fan SPEED=1.0", "SET_FAN_SPEED FAN=fan2 SPEED=1.0"],
+                ["_FAN_GUARD_SET ROLE=exhaust SPEED=1.0", "_FAN_GUARD_SET ROLE=curtain SPEED=1.0"],
             ("gcode_macro _COOLDOWN_TICK", "ramp-heaterless"): "VARIABLE=elapsed",
             ("gcode_macro _COOLDOWN_TICK", "ramp-heater"): "VARIABLE=elapsed",
             ("gcode_macro _COOLDOWN_TICK", "abort-bed-override"): "the bed target changed to 42C outside the cooldown",
@@ -1897,73 +2065,73 @@ def check(path):
             # Above the ceiling the curtain is gated off, and the exhaust gets
             # its whole range: err 13 saturates it at 1.0.
             ("gcode_macro _COOLDOWN_TICK", "assist-ceiling"):
-                ["fan assist on", "SET_FAN_SPEED FAN=exhaust_fan SPEED=1.0"],
+                ["fan assist on", "_FAN_GUARD_SET ROLE=exhaust SPEED=1.0"],
             ("gcode_macro _COOLDOWN_TICK", "assist-release"): "fan assist off at bed 52C, back on schedule",
             # A large error puts the fans at their ceiling. err 10, P alone is
             # 6.75 on 0.13, far past top 2.0: both fans flat out, and no
             # integral banked on top of a saturation.
             ("gcode_macro _COOLDOWN_TICK", "assist-curtain"):
-                ["SET_FAN_SPEED FAN=fan2 SPEED=1.0", "SET_FAN_SPEED FAN=exhaust_fan SPEED=1.0"],
+                ["_FAN_GUARD_SET ROLE=curtain SPEED=1.0", "_FAN_GUARD_SET ROLE=exhaust SPEED=1.0"],
             # The swap: the curtain on its floor and the exhaust down by exactly
             # what that adds (2026-10-13).
             ("gcode_macro _COOLDOWN_TICK", "assist-latch-handover"):
-                ["SET_FAN_SPEED FAN=fan2 SPEED=0.2", "SET_FAN_SPEED FAN=exhaust_fan SPEED=0.905"],
-            ("gcode_macro _COOLDOWN_TICK", "assist-rpm-low-z-exhaust-alone"): "SET_FAN_SPEED FAN=exhaust_fan SPEED=0.702",
+                ["_FAN_GUARD_SET ROLE=curtain SPEED=0.2", "_FAN_GUARD_SET ROLE=exhaust SPEED=0.905"],
+            ("gcode_macro _COOLDOWN_TICK", "assist-rpm-low-z-exhaust-alone"): "_FAN_GUARD_SET ROLE=exhaust SPEED=0.702",
             ("gcode_macro _COOLDOWN_TICK", "assist-rpm-high-z-curtain"):
-                ["SET_FAN_SPEED FAN=fan2 SPEED=0.452", "SET_FAN_SPEED FAN=exhaust_fan SPEED=1.0",
+                ["_FAN_GUARD_SET ROLE=curtain SPEED=0.452", "_FAN_GUARD_SET ROLE=exhaust SPEED=1.0",
                  "(k 1.49 at Z 160.0)"],
             ("gcode_macro _COOLDOWN_TICK", "assist-rpm-low-z-exhaust-full"):
-                ["SET_FAN_SPEED FAN=fan2 SPEED=0.21", "SET_FAN_SPEED FAN=exhaust_fan SPEED=1.0",
+                ["_FAN_GUARD_SET ROLE=curtain SPEED=0.21", "_FAN_GUARD_SET ROLE=exhaust SPEED=1.0",
                  "(k 3.06 at Z 22.0)"],
             ("gcode_macro _COOLDOWN_TICK", "assist-rpm-low-z-swap"):
                 ["curtain fan on: exhaust 71%, curtain 16% (k 3.06 at Z 22.0)",
-                 "SET_FAN_SPEED FAN=fan2 SPEED=0.16", "SET_FAN_SPEED FAN=exhaust_fan SPEED=0.705"],
+                 "_FAN_GUARD_SET ROLE=curtain SPEED=0.16", "_FAN_GUARD_SET ROLE=exhaust SPEED=0.705"],
             ("gcode_macro _COOLDOWN_TICK", "assist-rpm-no-temperature-gate"):
-                ["SET_FAN_SPEED FAN=fan2 SPEED=0.21", "SET_FAN_SPEED FAN=exhaust_fan SPEED=1.0"],
+                ["_FAN_GUARD_SET ROLE=curtain SPEED=0.21", "_FAN_GUARD_SET ROLE=exhaust SPEED=1.0"],
             ("gcode_macro _COOLDOWN_TICK", "assist-exhaust-first-climb"):
-                ["SET_FAN_SPEED FAN=fan2 SPEED=0.755", "SET_FAN_SPEED FAN=exhaust_fan SPEED=1.0"],
+                ["_FAN_GUARD_SET ROLE=curtain SPEED=0.755", "_FAN_GUARD_SET ROLE=exhaust SPEED=1.0"],
             # Saturated and held: flat out, and the integral left alone (see
             # the paired forbid).
             ("gcode_macro _COOLDOWN_TICK", "assist-windup-held"):
-                ["SET_FAN_SPEED FAN=fan2 SPEED=1.0", "SET_FAN_SPEED FAN=exhaust_fan SPEED=1.0"],
+                ["_FAN_GUARD_SET ROLE=curtain SPEED=1.0", "_FAN_GUARD_SET ROLE=exhaust SPEED=1.0"],
             # Both halves of the integral, named: the duty it produced and the
             # value it banked. 0.293, not the 0.2925 of the arithmetic -- Jinja
             # 2.11's round(3) on the printer, read off DUMP rather than guessed.
             ("gcode_macro _COOLDOWN_TICK", "assist-min-fan"):
-                ["SET_FAN_SPEED FAN=exhaust_fan SPEED=0.293", "VARIABLE=assist_i VALUE=0.0125"],
+                ["_FAN_GUARD_SET ROLE=exhaust SPEED=0.293", "VARIABLE=assist_i VALUE=0.0125"],
             ("gcode_macro _COOLDOWN_TICK", "assist-integral-accumulates"):
-                ["SET_FAN_SPEED FAN=exhaust_fan SPEED=0.736", "VARIABLE=assist_i VALUE=0.2313"],
+                ["_FAN_GUARD_SET ROLE=exhaust SPEED=0.736", "VARIABLE=assist_i VALUE=0.2313"],
             ("gcode_macro _COOLDOWN_TICK", "assist-integral-bleeds"):
-                ["SET_FAN_SPEED FAN=exhaust_fan SPEED=0.13", "VARIABLE=assist_i VALUE=0.3688"],
+                ["_FAN_GUARD_SET ROLE=exhaust SPEED=0.13", "VARIABLE=assist_i VALUE=0.3688"],
             ("gcode_macro _COOLDOWN_TICK", "assist-lookahead-idle"):
-                ["fan assist on at bed 45C, 0.3C ahead of the schedule", "SET_FAN_SPEED FAN=exhaust_fan SPEED=0.13"],
+                ["fan assist on at bed 45C, 0.3C ahead of the schedule", "_FAN_GUARD_SET ROLE=exhaust SPEED=0.13"],
             ("gcode_macro _COOLDOWN_TICK", "ramp-first-tick"): ["M140 S109", "VARIABLE=b_cmd VALUE=109"],
-            ("gcode_macro _COOLDOWN_TICK", "assist-heater-holds-integral"): "SET_FAN_SPEED FAN=exhaust_fan SPEED=0.405",
+            ("gcode_macro _COOLDOWN_TICK", "assist-heater-holds-integral"): "_FAN_GUARD_SET ROLE=exhaust SPEED=0.405",
             # Paired with its forbid: proves the ramp branch really rendered,
             # so "no assist engaged" means the heater gate held rather than the
             # scenario landing somewhere else entirely.
             ("gcode_macro _COOLDOWN_TICK", "assist-step-held"): "VARIABLE=elapsed",
             ("gcode_macro _COOLDOWN_TICK", "assist-ignores-step-sawtooth"): ["M140 S45", "VARIABLE=elapsed"],
-            ("gcode_macro _COOLDOWN_TICK", "curtain-holds-in-band"): "SET_FAN_SPEED FAN=fan2 SPEED=0.16",
+            ("gcode_macro _COOLDOWN_TICK", "curtain-holds-in-band"): "_FAN_GUARD_SET ROLE=curtain SPEED=0.16",
             ("gcode_macro _COOLDOWN_TICK", "curtain-held-on-schedule"):
-                ["SET_FAN_SPEED FAN=fan2 SPEED=0.16", "SET_FAN_SPEED FAN=exhaust_fan SPEED=0.13"],
+                ["_FAN_GUARD_SET ROLE=curtain SPEED=0.16", "_FAN_GUARD_SET ROLE=exhaust SPEED=0.13"],
             ("gcode_macro _COOLDOWN_TICK", "curtain-released-without-hold"):
                 ["curtain fan off: exhaust 13%", "VARIABLE=curtain_latched VALUE=0"],
             # 0.293, the SAME as with the curtain disabled. Allowing a second
             # fan must not weaken the first: the curtain changes who delivers a
             # demand, never how much is asked for. Under the 2026-09-08 law
             # this was squeezed to 0.15.
-            ("gcode_macro _COOLDOWN_TICK", "assist-curtain-withheld"): "SET_FAN_SPEED FAN=exhaust_fan SPEED=0.293",
+            ("gcode_macro _COOLDOWN_TICK", "assist-curtain-withheld"): "_FAN_GUARD_SET ROLE=exhaust SPEED=0.293",
             # A bed-only ramp claims a NEUTRAL ceiling -- the chamber's own
             # 30 C -- so the PI asks for nothing and the assist floor alone
             # drives the fan. It used to claim chamber-6 = 24, which saturates.
-            ("gcode_macro _COOLDOWN_TICK", "assist-drives-exhaust"): "SET_FAN_SPEED FAN=exhaust_fan SPEED=1.0",
-            ("gcode_macro _COOLDOWN_TICK", "assist-no-chamber-sensor"): "SET_FAN_SPEED FAN=exhaust_fan SPEED=1.0",
+            ("gcode_macro _COOLDOWN_TICK", "assist-drives-exhaust"): "_FAN_GUARD_SET ROLE=exhaust SPEED=1.0",
+            ("gcode_macro _COOLDOWN_TICK", "assist-no-chamber-sensor"): "_FAN_GUARD_SET ROLE=exhaust SPEED=1.0",
             # Paired with the forbid below: this proves the scenario really did
             # schedule a ramp, so "no _CHAMBER_ON" means the guard worked rather
             # than that the macro took some other branch entirely.
             ("gcode_macro _COOLDOWN_TICK", "assist-release-zeroes-exhaust"):
-                ["fan assist off", "SET_FAN_SPEED FAN=exhaust_fan SPEED=0.0"],
+                ["fan assist off", "_FAN_GUARD_SET ROLE=exhaust SPEED=0.0"],
             ("gcode_macro END_PRINT", "cooldown-installed"): ["_COOLDOWN_START", "SET_VELOCITY_LIMIT SQUARE_CORNER_VELOCITY=5.0",
                                                               "SET_VELOCITY_LIMIT MINIMUM_CRUISE_RATIO=0.5",
                                                               "SET_TMC_CURRENT STEPPER=stepper_x CURRENT=3.5",
@@ -2083,7 +2251,7 @@ def check(path):
                   ("gcode_macro SVZERO_Z_CURRENT", "none"): "SET_TMC_CURRENT",
                   ("gcode_macro SVZERO_Z_CURRENT", "no-tmc"): "SET_TMC_CURRENT",
                   # The curtain's floor alone outweighs this demand at Z 22.
-                  ("gcode_macro _COOLDOWN_TICK", "assist-rpm-low-z-exhaust-alone"): "FAN=fan2",
+                  ("gcode_macro _COOLDOWN_TICK", "assist-rpm-low-z-exhaust-alone"): "ROLE=curtain",
                   ("gcode_macro M191", "r-cooling"): ["G28", "CHAMBER_PREHEAT_WAIT"],
                   ("gcode_macro M191", "s-beats-r"): "CHAMBER_COOL_WAIT",
                   ("gcode_macro M191", "boost-off"): "bed boost on",
@@ -2156,9 +2324,9 @@ def check(path):
                   # The ceiling withholds the CURTAIN only now: a draft across
                   # a 108 C plate is what it exists to prevent. Extraction is
                   # still allowed, and is asserted in `expect`.
-                  ("gcode_macro _COOLDOWN_TICK", "assist-ceiling"): "SET_FAN_SPEED FAN=fan2",
+                  ("gcode_macro _COOLDOWN_TICK", "assist-ceiling"): "ROLE=curtain",
                   # Engaging must never mean slamming to full duty.
-                  ("gcode_macro _COOLDOWN_TICK", "assist-min-fan"): "exhaust_fan SPEED=1.0",
+                  ("gcode_macro _COOLDOWN_TICK", "assist-min-fan"): "ROLE=exhaust SPEED=1.0",
                   # THE COOLDOWN HAS NOTHING TO DO WITH CHAMBER CONTROL. None of
                   # these may claim ch_target, drive the chamber heater, or start
                   # or stop the chamber loop from inside the ramp.
@@ -2170,11 +2338,11 @@ def check(path):
                   ("gcode_macro _COOLDOWN_TICK", "assist-drives-exhaust"): ["ch_target", "_CHAMBER_ON"],
                   ("gcode_macro _COOLDOWN_TICK", "assist-release-zeroes-exhaust"): ["ch_target", "_CHAMBER_OFF"],
                   # The vent timer writes nothing while a ramp owns the exhaust.
-                  ("gcode_macro _CHAMBER_VENT", "ramp-owns-exhaust"): "SET_FAN_SPEED",
+                  ("gcode_macro _CHAMBER_VENT", "ramp-owns-exhaust"): ["SET_FAN_SPEED", "_FAN_GUARD"],
                   # The ratchet must not rise: no write of the minimum at all.
                   ("gcode_macro _BRUSH_MARK_DONE", "not-shortest"):
                       "VARIABLE=wipe_seconds_min",
-                  ("gcode_macro _COOLDOWN_TICK", "assist-curtain-withheld"): "SET_FAN_SPEED FAN=fan2",
+                  ("gcode_macro _COOLDOWN_TICK", "assist-curtain-withheld"): "ROLE=curtain",
                   # A heater still holding the plate must not be overruled by a
                   # projection -- the 2026-09-13 early latch.
                   ("gcode_macro _COOLDOWN_TICK", "assist-lookahead-held"): "fan assist on",
@@ -2196,7 +2364,7 @@ def check(path):
                   ("gcode_macro _COOLDOWN_TICK", "assist-windup-held"): "VARIABLE=assist_i",
                   # Curtain is off by default, so the default assist scenario
                   # must never reach for fan2.
-                  ("gcode_macro _COOLDOWN_TICK", "assist-engage"): "FAN=fan2",
+                  ("gcode_macro _COOLDOWN_TICK", "assist-engage"): "ROLE=curtain",
                   ("gcode_macro _COOLDOWN_TICK", "ramp-tick-at-3c"): "M140",
                   ("gcode_macro _COOLDOWN_TICK", "ramp-overrun-full"): "Heaters off",
                   # A ramp with no chamber leg must never start the loop against
@@ -2326,6 +2494,156 @@ def check(path):
                 forbid[(s, label)] = "_CHAMBER_OFF"
             expect[(s, "dip-bed-off")] = "_CHAMBER_OFF"
             forbid[(s, "dip-bed-off")] = "UPDATE_DELAYED_GCODE ID=CHAMBER_TIMER DURATION=15"
+            expect[(s, "stock")] = "_FAN_GUARD_ARM ROLE=exhaust OWNER=chamber HOOK=_CH_FAN_HOOK"
+            expect[(s, "hot-latches")] = ["VARIABLE=fan_latched VALUE=1", "FLOOR=0.14 FLOOR_VAR=ch_minfan"]
+            forbid[(s, "hot-latches")] = ["_FAN_GUARD_ARM", "SET_FAN_SPEED"]
+            expect[(s, "vent-only")] = ["_FAN_GUARD_SET ROLE=exhaust SPEED=0.11 FLOOR=0.11 FLOOR_VAR=ch_vent_floor"]
+        if s == "gcode_macro _CHAMBER_VENT":
+            expect[(s, "floor-set-runs")] = ["_FAN_GUARD_ARM ROLE=exhaust OWNER=vent",
+                                             "_FAN_GUARD_SET ROLE=exhaust SPEED=0.11 FLOOR=0.11 FLOOR_VAR=ch_vent_floor",
+                                             "VARIABLE=vent_active VALUE=1"]
+            forbid[(s, "floor-zero-is-off")] = ["vent_active VALUE=1", "_FAN_GUARD"]
+            forbid[(s, "floor-rounds-to-off")] = ["vent_active VALUE=1", "_FAN_GUARD"]
+        if s == "gcode_macro _CHAMBER_GUARD":
+            expect[(s, "dwell-counts")] = ["VARIABLE=floor_dwell VALUE=8", "VARIABLE=last_floor_rpm VALUE=1900.0"]
+            forbid[(s, "dwell-counts")] = "tach_ok"
+            expect[(s, "tach-bad-freezes")] = "VARIABLE=tach_ok VALUE=0"
+            forbid[(s, "tach-bad-freezes")] = "floor_dwell"
+            forbid[(s, "guard-not-ours")] = ["floor_dwell", "tach_ok"]
+            expect[(s, "guard-not-ours")] = "UPDATE_DELAYED_GCODE ID=CHAMBER_GUARD DURATION=1"
+        if s == "gcode_macro _COOLDOWN_TICK":
+            # Both writes through the fan guard, each naming the floor a stall
+            # there raises: ch_minfan for the learned exhaust floor, and the
+            # curtain's own saved floor once the guard has raised it.
+            expect[(s, "assist-rpm-raised-curtain-floor")] = [
+                "_FAN_GUARD_SET ROLE=curtain SPEED=0.18 FLOOR=0.18 FLOOR_VAR=cool_curtain_floor",
+                "_FAN_GUARD_SET ROLE=exhaust SPEED=0.486 FLOOR=0.13 FLOOR_VAR=ch_minfan",
+                "curtain fan on: exhaust 49%, curtain 18%"]
+            forbid[(s, "assist-rpm-raised-curtain-floor")] = "SET_FAN_SPEED"
+        if s == "gcode_macro _COOLDOWN_CLEAR":
+            expect[(s, "")] = ["_FAN_GUARD_DISARM ROLE=exhaust OWNER=cooldown",
+                               "_FAN_GUARD_DISARM ROLE=curtain OWNER=cooldown"]
+        if s == "gcode_macro _COOLDOWN_TAKE_OVER":
+            expect[(s, "")] = ["_CHAMBER_OFF", "_FAN_GUARD_ARM ROLE=exhaust OWNER=cooldown",
+                               "_FAN_GUARD_ARM ROLE=curtain OWNER=cooldown"]
+        if s.startswith("gcode_macro _FAN_GUARD") or s == "gcode_macro _CH_FAN_HOOK":
+            q = "'\"%s\"'"
+            expect.update({
+                ("gcode_macro _FAN_GUARD_ARM", "exhaust"):
+                    ["VARIABLE=exhaust_owner VALUE=" + q % "chamber",
+                     "VARIABLE=exhaust_hook VALUE=" + q % "_CH_FAN_HOOK",
+                     "VARIABLE=exhaust_stall_rpm VALUE=500.0", "VARIABLE=exhaust_grace_n VALUE=2",
+                     "VARIABLE=exhaust_step VALUE=0", "VARIABLE=exhaust_fault VALUE=0",
+                     "VARIABLE=exhaust_armed VALUE=1", "UPDATE_DELAYED_GCODE ID=FAN_GUARD_TIMER DURATION=1"],
+                ("gcode_macro _FAN_GUARD_ARM", "curtain"):
+                    ["VARIABLE=curtain_fan VALUE=" + q % "fan2", "VARIABLE=curtain_stall_rpm VALUE=300.0",
+                     "VARIABLE=curtain_max_rpm VALUE=12000.0", "VARIABLE=curtain_grace_n VALUE=5",
+                     "VARIABLE=curtain_armed VALUE=1"],
+                ("gcode_macro _FAN_GUARD_DISARM", "owner-match"):
+                    ["VARIABLE=curtain_armed VALUE=0", "UPDATE_DELAYED_GCODE ID=FAN_GUARD_RETRY_CURTAIN DURATION=0"],
+                ("gcode_macro _FAN_GUARD_SET", "unarmed"): "SET_FAN_SPEED FAN=fan2 SPEED=0.3",
+                ("gcode_macro _FAN_GUARD_SET", "start-from-off"):
+                    ["VARIABLE=exhaust_floor VALUE=0.14", "VARIABLE=exhaust_floor_var VALUE=" + q % "ch_minfan",
+                     "VARIABLE=exhaust_grace VALUE=2", "VARIABLE=exhaust_out VALUE=0.14",
+                     "SET_FAN_SPEED FAN=exhaust_fan SPEED=0.14"],
+                ("gcode_macro _FAN_GUARD_SET", "lift-holds"): "SET_FAN_SPEED FAN=exhaust_fan SPEED=0.16",
+                ("gcode_macro _FAN_GUARD_SET", "parked-in-pulse"): "VARIABLE=exhaust_pending VALUE=0.15",
+                ("gcode_macro _FAN_GUARD_SET", "fault-holds-full"): "SET_FAN_SPEED FAN=exhaust_fan SPEED=1.0",
+                ("gcode_macro _FAN_GUARD_SET", "zero-cancels-pulse"):
+                    ["UPDATE_DELAYED_GCODE ID=FAN_GUARD_RETRY_EXHAUST DURATION=0",
+                     "VARIABLE=exhaust_launching VALUE=0", "SET_FAN_SPEED FAN=exhaust_fan SPEED=0"],
+                ("gcode_macro _FAN_GUARD_TICK", "exhaust-armed"):
+                    ["_FAN_GUARD_CHECK ROLE=exhaust", "UPDATE_DELAYED_GCODE ID=FAN_GUARD_TIMER DURATION=1"],
+                ("gcode_macro _FAN_GUARD_CHECK", "idle"): "VARIABLE=exhaust_health VALUE=0",
+                ("gcode_macro _FAN_GUARD_CHECK", "grace"): "VARIABLE=exhaust_grace VALUE=1",
+                ("gcode_macro _FAN_GUARD_CHECK", "second-low-sample"): "VARIABLE=exhaust_low VALUE=2",
+                ("gcode_macro _FAN_GUARD_CHECK", "third-low-sample"):
+                    ["VARIABLE=exhaust_low VALUE=3", "_FAN_GUARD_STALL ROLE=exhaust RPM=100"],
+                ("gcode_macro _FAN_GUARD_CHECK", "turning"):
+                    ["VARIABLE=exhaust_low VALUE=0", "VARIABLE=exhaust_health VALUE=1", "VARIABLE=exhaust_ok VALUE=1"],
+                ("gcode_macro _FAN_GUARD_CHECK", "cleared-after-restart"):
+                    ["VARIABLE=exhaust_step VALUE=0", "exhaust fan turning at 0.17 (2100 rpm) for 30 s after the restart"],
+                ("gcode_macro _FAN_GUARD_CHECK", "external-off"):
+                    ["VARIABLE=exhaust_reasserted VALUE=1", "VARIABLE=exhaust_grace VALUE=2",
+                     "SET_FAN_SPEED FAN=exhaust_fan SPEED=0.14"],
+                ("gcode_macro _FAN_GUARD_CHECK", "off-below-judged"): "_FAN_GUARD_STALL ROLE=exhaust RPM=0",
+                ("gcode_macro _FAN_GUARD_CHECK", "no-tach"):
+                    ["curtain fan fan2 has no tach, so no stall guard for it", "VARIABLE=curtain_health VALUE=-1",
+                     "VARIABLE=curtain_tach_warned VALUE=1"],
+                ("gcode_macro _FAN_GUARD_CHECK", "implausible-tach"):
+                    ['RESPOND TYPE=error MSG="fan guard: exhaust fan tach reads an implausible 20000 rpm',
+                     "VARIABLE=exhaust_health VALUE=-1"],
+                ("gcode_macro _FAN_GUARD_STALL", "floor-step1"):
+                    ["VARIABLE=exhaust_step VALUE=1", "VARIABLE=exhaust_base VALUE=0.14",
+                     "VARIABLE=exhaust_lift VALUE=0.15", "VARIABLE=exhaust_pending VALUE=0.15",
+                     "VARIABLE=exhaust_launching VALUE=1", "SAVE_VARIABLE VARIABLE=ch_minfan VALUE=0.15",
+                     "SET_FAN_SPEED FAN=exhaust_fan SPEED=0",
+                     "UPDATE_DELAYED_GCODE ID=FAN_GUARD_RETRY_EXHAUST DURATION=0.25",
+                     "exhaust fan stalled at 0.14 (0 rpm) under chamber, restarting at 0.15, saved as ch_minfan"],
+                ("gcode_macro _FAN_GUARD_STALL", "floor-step2"):
+                    ["VARIABLE=exhaust_step VALUE=2", "VARIABLE=exhaust_pending VALUE=0.17",
+                     "SAVE_VARIABLE VARIABLE=ch_minfan VALUE=0.17", "SET_FAN_SPEED FAN=exhaust_fan SPEED=0",
+                     "UPDATE_DELAYED_GCODE ID=FAN_GUARD_RETRY_EXHAUST DURATION=0.25"],
+                ("gcode_macro _FAN_GUARD_STALL", "near-full-step3"):
+                    ["VARIABLE=exhaust_step VALUE=3", "VARIABLE=exhaust_pending VALUE=0.99",
+                     "VARIABLE=exhaust_lift VALUE=0.99", "SET_FAN_SPEED FAN=exhaust_fan SPEED=0",
+                     "UPDATE_DELAYED_GCODE ID=FAN_GUARD_RETRY_EXHAUST DURATION=0.25",
+                     "restarting at just under full, 0.99"],
+                ("gcode_macro _FAN_GUARD_STALL", "full-step4"):
+                    ["VARIABLE=exhaust_step VALUE=4", "VARIABLE=exhaust_fault VALUE=1",
+                     "SET_FAN_SPEED FAN=exhaust_fan SPEED=1.0",
+                     'RESPOND TYPE=error MSG="fan guard: exhaust fan ', "is not turning (0 rpm at 0.99)",
+                     "no higher restart left. Full output from here"],
+                ("gcode_macro _FAN_GUARD_STALL", "trial-falls-back"):
+                    ["VARIABLE=exhaust_pending VALUE=0.13", "VARIABLE=exhaust_lift VALUE=0.13",
+                     "_CH_FAN_HOOK ROLE=exhaust STEP=1 DUTY=0.13 STALLED=0.12 AT_FLOOR=1 FLOOR_VAR=ch_minfan"],
+                ("gcode_macro _FAN_GUARD_STALL", "above-floor-no-save"):
+                    ["VARIABLE=exhaust_pending VALUE=0.51", "VARIABLE=exhaust_lift VALUE=0.0"],
+                ("gcode_macro _FAN_GUARD_STALL", "at-full-faults"):
+                    ["VARIABLE=exhaust_fault VALUE=1", "SET_FAN_SPEED FAN=exhaust_fan SPEED=1.0"],
+                ("gcode_macro _FAN_GUARD_STALL", "curtain-floor"):
+                    ["SAVE_VARIABLE VARIABLE=cool_curtain_floor VALUE=0.17", "SET_FAN_SPEED FAN=fan2 SPEED=0",
+                     "UPDATE_DELAYED_GCODE ID=FAN_GUARD_RETRY_CURTAIN DURATION=0.25",
+                     "curtain fan stalled at 0.16 (0 rpm) under cooldown, restarting at 0.17"],
+                ("gcode_macro _FAN_GUARD_RELAUNCH", "relaunch"):
+                    ["VARIABLE=exhaust_launching VALUE=0", "VARIABLE=exhaust_out VALUE=0.15",
+                     "VARIABLE=exhaust_grace VALUE=2", "SET_FAN_SPEED FAN=exhaust_fan SPEED=0.15"],
+                ("gcode_macro _FAN_GUARD_STATUS", "report"): ["exhaust: armed=1 owner=chamber", "curtain: armed=0 owner=none"],
+                ("gcode_macro _CH_FAN_HOOK", "trial-fails"):
+                    ["VARIABLE=trial_recovered VALUE=1", "SAVE_VARIABLE VARIABLE=ch_floor_failed VALUE=0.12",
+                     "SAVE_VARIABLE VARIABLE=ch_floor_cooldown VALUE=10", "VARIABLE=trial_active VALUE=0",
+                     "VARIABLE=active_floor VALUE=0.13"],
+                ("gcode_macro _CH_FAN_HOOK", "known-raised"):
+                    ["SAVE_VARIABLE VARIABLE=ch_floor_last_result VALUE=-2", "VARIABLE=active_floor VALUE=0.15",
+                     "VARIABLE=recovery_attempts VALUE=1"],
+                ("gcode_macro _CH_FAN_HOOK", "vent-floor-leaves-adaptive"): "VARIABLE=trial_recovered VALUE=1",
+                ("gcode_macro _CH_FAN_HOOK", "near-full-freezes"): ["VARIABLE=tach_ok VALUE=0", "VARIABLE=recovery_attempts VALUE=3"],
+                ("gcode_macro _CH_FAN_HOOK", "full-emergency"): ["VARIABLE=tach_ok VALUE=0", "VARIABLE=emergency VALUE=1"],
+            })
+            forbid.update({
+                ("gcode_macro _FAN_GUARD_DISARM", "other-owner-kept"): "VARIABLE=exhaust_armed VALUE=0",
+                ("gcode_macro _FAN_GUARD_SET", "lift-holds"): "VARIABLE=exhaust_grace",
+                ("gcode_macro _FAN_GUARD_SET", "parked-in-pulse"): "SET_FAN_SPEED",
+                ("gcode_macro _FAN_GUARD_TICK", "idle"): ["_FAN_GUARD_CHECK", "UPDATE_DELAYED_GCODE"],
+                ("gcode_macro _FAN_GUARD_TICK", "exhaust-armed"): "ROLE=curtain",
+                ("gcode_macro _FAN_GUARD_CHECK", "idle"): ["_FAN_GUARD_STALL", "SET_FAN_SPEED"],
+                ("gcode_macro _FAN_GUARD_CHECK", "grace"): "_FAN_GUARD_STALL",
+                ("gcode_macro _FAN_GUARD_CHECK", "second-low-sample"): "_FAN_GUARD_STALL",
+                ("gcode_macro _FAN_GUARD_CHECK", "external-off"): "_FAN_GUARD_STALL",
+                ("gcode_macro _FAN_GUARD_CHECK", "no-tach"): ["TYPE=error", "_FAN_GUARD_STALL"],
+                ("gcode_macro _FAN_GUARD_CHECK", "implausible-tach"): "_FAN_GUARD_STALL",
+                ("gcode_macro _FAN_GUARD_STALL", "near-full-step3"): ["SAVE_VARIABLE", "TYPE=error"],
+                ("gcode_macro _FAN_GUARD_STALL", "floor-step1"): "TYPE=error",
+                ("gcode_macro _FAN_GUARD_STALL", "full-step4"): ["SAVE_VARIABLE", "FAN_GUARD_RETRY", "SPEED=0\n"],
+                ("gcode_macro _FAN_GUARD_STALL", "trial-falls-back"): "SAVE_VARIABLE",
+                ("gcode_macro _FAN_GUARD_STALL", "above-floor-no-save"): "SAVE_VARIABLE",
+                ("gcode_macro _FAN_GUARD_STALL", "at-full-faults"): ["SAVE_VARIABLE", "FAN_GUARD_RETRY"],
+                ("gcode_macro _FAN_GUARD_RELAUNCH", "cancelled"): "SET_FAN_SPEED",
+                ("gcode_macro _CH_FAN_HOOK", "vent-floor-leaves-adaptive"): ["active_floor", "ch_floor", "trial_active"],
+                ("gcode_macro _CH_FAN_HOOK", "near-full-freezes"): "active_floor",
+                ("gcode_macro _CH_FAN_HOOK", "known-raised"): ["ch_floor_failed", "trial_active"],
+            })
+            refuse[("gcode_macro _FAN_GUARD_ARM", "bad-role")] = "ROLE must be exhaust or curtain"
         scenarios = [sc if len(sc) == 6 else sc + ({},) for sc in scenarios]
 
         for label, scenario_params, scenario_rawparams, state_patch, extruder_patch, printer_patch in scenarios:
@@ -2372,6 +2690,17 @@ def check(path):
                     bad += 1
                     print("   FAIL    %s%s -> rendered, but this job must be refused"
                           % (s, suffix))
+                    continue
+                # RESPOND takes PREFIX over TYPE (respond.py: the prefix is
+                # chosen from TYPE, then gcmd.get('PREFIX', prefix)), so a
+                # TYPE=error line with a PREFIX prints as plain text, not as
+                # an error. The pack's stall messages did this for months.
+                typed = [ln.strip()[:70] for ln in out.splitlines()
+                         if "RESPOND" in ln and "TYPE=error" in ln and "PREFIX=" in ln]
+                if typed:
+                    bad += 1
+                    print("   FAIL    %s%s -> PREFIX overrides TYPE=error, so this is not an error: %s"
+                          % (s, suffix, typed[0]))
                     continue
                 bad_chars = [(ln.strip()[:70], c)
                              for ln in out.splitlines() if "MSG=" in ln

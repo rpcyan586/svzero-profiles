@@ -71,6 +71,35 @@ def stall(saved: Persistent, state: PrintState, raise_by=0.01, retry_prints=10):
     state.recovered = True
 
 
+def ladder_step(stalled, step, base, floor_value=0.0, at_floor=True,
+                r1=0.01, r2=0.03, near_full=0.99):
+    """Model of _FAN_GUARD_STALL: the next step, its duty and the ladder base.
+
+    check-macros renders the macro itself at every step; this is the policy
+    in plain Python, for reading.
+    """
+    base = stalled if step == 0 else base
+    keep = floor_value if at_floor else 0.0
+    c1 = round(min(max(base + r1, keep), near_full), 3)
+    c2 = round(min(max(base + r2, keep), near_full), 3)
+    if step < 1 and c1 > stalled + 0.0005:
+        return 1, c1, base
+    if step < 2 and c2 > stalled + 0.0005:
+        return 2, c2, base
+    if step < 3 and near_full > stalled + 0.0005:
+        return 3, near_full, base
+    return 4, 1.0, base
+
+
+def ladder_run(first, floor_value=0.0):
+    """Duties for a fan that never turns, from its first stall to the fault."""
+    duties, step, base, duty = [], 0, 0.0, first
+    while step < 4:
+        step, duty, base = ladder_step(duty, step, base, floor_value)
+        duties.append(duty)
+    return duties
+
+
 def demand_output(raw, latched, floor, start=0.05, stop=0.03):
     if not latched and raw >= start:
         return max(floor, raw), True
@@ -551,11 +580,13 @@ class AdaptivePolicyTest(unittest.TestCase):
         self.assertIn("SAVE_VARIABLE VARIABLE=ch_vent_floor VALUE=", macro)
 
     def test_ventilation_floor_is_separate_and_never_lowered(self):
+        # Standalone, the supervisor names ch_vent_floor as the floor the
+        # shared guard raises on a stall, and never touches ch_minfan.
         cfg = CHAMBER_CFG.read_text()
         vent = config_section(cfg, "_CHAMBER_VENT")
-        stall = config_section(cfg, "_CHAMBER_VENT_STALL")
-        self.assertIn("SAVE_VARIABLE VARIABLE=ch_vent_floor VALUE={raised}", stall)
-        self.assertNotIn("ch_minfan", stall)
+        self.assertIn("FLOOR_VAR=ch_vent_floor", vent)
+        self.assertIn("_FAN_GUARD_ARM ROLE=exhaust OWNER=vent", vent)
+        self.assertNotIn("ch_minfan", vent)
 
     def test_running_loop_keeps_ventilation_and_cooling_latches_separate(self):
         cfg = CHAMBER_CFG.read_text()
@@ -572,15 +603,76 @@ class AdaptivePolicyTest(unittest.TestCase):
         guard = config_section(CHAMBER_CFG.read_text(), "_CHAMBER_GUARD")
         dwell = guard[guard.index('printer.print_stats.state == "printing"'):]
         self.assertIn("and st.cooling_latched|int == 1", dwell)
-        self.assertIn("_CHAMBER_RUNNING_VENT_STALL", guard)
+        # A dwell second is one the shared guard judged turning, for the loop.
+        self.assertIn('fg.exhaust_owner == "chamber"', guard)
+        self.assertIn("health == 1", guard)
 
     def test_running_vent_stall_raises_only_the_ventilation_floor(self):
-        macro = config_section(
-            CHAMBER_CFG.read_text(), "_CHAMBER_RUNNING_VENT_STALL"
-        )
-        self.assertIn("SAVE_VARIABLE VARIABLE=ch_vent_floor VALUE={raised}", macro)
-        self.assertIn("CHAMBER_RETRY_END", macro)
-        self.assertNotIn("ch_minfan", macro)
+        # Under the loop, a ventilation-only floor is named ch_vent_floor, and
+        # the loop's hook moves the adaptive floor only for ch_minfan.
+        cfg = CHAMBER_CFG.read_text()
+        loop = config_section(cfg, "_CHAMBER_LOOP")
+        hook = config_section(cfg, "_CH_FAN_HOOK")
+        self.assertIn('else "ch_vent_floor"', loop)
+        self.assertIn("FLOOR_VAR={floor_var}", loop)
+        self.assertIn('params.FLOOR_VAR|default("") == "ch_minfan"', hook)
+
+    def test_one_stall_guard_replaces_the_three_copies(self):
+        # Operator, 2026-12-31: shared "instead of being managed separately
+        # (increasing the odds of them diverging)".
+        cfg = CHAMBER_CFG.read_text()
+        for gone in ("[gcode_macro _CHAMBER_STALL_RECOVER]",
+                     "[gcode_macro _CHAMBER_RUNNING_VENT_STALL]",
+                     "[gcode_macro _CHAMBER_VENT_STALL]",
+                     "[delayed_gcode CHAMBER_RETRY_END]",
+                     "[delayed_gcode CHAMBER_VENT_RETRY_END]"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, cfg)
+        # Nothing but the guard writes a retry or reads the stall threshold.
+        for name in ("_CHAMBER_LOOP", "_CHAMBER_VENT", "_CHAMBER_GUARD"):
+            with self.subTest(macro=name):
+                body = config_section(cfg, name)
+                self.assertNotIn("ch_stall_rpm", body)
+                self.assertNotIn("ch_retry_off_time", body)
+        cooldown = (CHAMBER_CFG.parent / "cooldown.cfg").read_text()
+        take_over = config_section(cooldown, "_COOLDOWN_TAKE_OVER")
+        clear = config_section(cooldown, "_COOLDOWN_CLEAR")
+        tick = config_section(cooldown, "_COOLDOWN_TICK")
+        for role in ("exhaust", "curtain"):
+            with self.subTest(role=role):
+                self.assertIn("_FAN_GUARD_ARM ROLE=%s OWNER=cooldown" % role, take_over)
+                self.assertIn("_FAN_GUARD_DISARM ROLE=%s OWNER=cooldown" % role, clear)
+                self.assertIn("_FAN_GUARD_SET ROLE=%s SPEED=" % role, tick)
+        self.assertNotIn("SET_FAN_SPEED FAN=", tick)
+
+    def test_every_restart_goes_through_zero_so_klipper_kicks(self):
+        # Operator, 2026-12-31: "I'd rather use klipper's official kick
+        # behavior than write our own pseudo-kick". Steps 1 to 3 set zero,
+        # then the raised duty after ch_retry_off_time; full comes at once.
+        cfg = CHAMBER_CFG.read_text()
+        stall = config_section(cfg, "_FAN_GUARD_STALL")
+        restart, full = stall.split("{% else %}\n        SET_GCODE_VARIABLE MACRO=_FAN_GUARD VARIABLE={r}_step VALUE=4", 1)
+        self.assertLess(restart.index("SET_FAN_SPEED FAN={fan} SPEED=0"),
+                        restart.index("UPDATE_DELAYED_GCODE ID=FAN_GUARD_RETRY_{r|upper}"))
+        self.assertIn("SET_FAN_SPEED FAN={fan} SPEED=1.0", full)
+        self.assertNotIn("FAN_GUARD_RETRY", full)
+        relaunch = config_section(cfg, "_FAN_GUARD_RELAUNCH")
+        self.assertIn('SPEED={duty}', relaunch)
+        settings = config_section(cfg, "_FAN_GUARD_CFG")
+        self.assertIn("variable_second_raise: 0.03", settings)
+        # Just under full: Sovol's 1.3.7 fan.py shuts the printer down on a
+        # tached fan at exactly 1.0 reading 0 rpm.
+        self.assertIn("variable_near_full: 0.99", settings)
+
+    def test_ladder_model(self):
+        # +0.01, +0.03, just under full, then full and the error.
+        self.assertEqual(ladder_run(0.14, floor_value=0.14), [0.15, 0.17, 0.99, 1.0])
+        # A trial at 0.12 under a known 0.13 falls back first, unsaved.
+        self.assertEqual(ladder_run(0.12, floor_value=0.13), [0.13, 0.15, 0.99, 1.0])
+        # Near the top, the raises collapse into just under full.
+        self.assertEqual(ladder_run(0.975), [0.985, 0.99, 1.0])
+        # Already at full: nowhere up to restart to.
+        self.assertEqual(ladder_run(1.0), [1.0])
 
     def test_z_handoff_anchors_chamber_demand_not_physical_fan_output(self):
         cfg = CHAMBER_CFG.read_text()
