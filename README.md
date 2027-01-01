@@ -14,7 +14,8 @@ Each ZIP includes its installation guide and the printer macro pack the
 profiles are written for.
 
 Profiles for **OrcaSlicer, PrusaSlicer and SuperSlicer** on the
-Sovol Zero, and an alpha bundle for PrusaSlicer 3 in Git, not yet a download.
+Sovol Zero, and a bundle for PrusaSlicer 3 in Git, tested on 3.0.0-beta1 but
+not yet a download.
 One source generates them all.
 
 Automated checks and slicing have passed;
@@ -70,9 +71,9 @@ From a **Git checkout**:
 1. Read [INSTALL.md](INSTALL.md) for the firmware requirements.
 2. **PrusaSlicer / SuperSlicer:** import the corresponding INI from `bundles/`
    using File → Import → Import Config Bundle.
-3. **PrusaSlicer 3 (alpha12 or later):** add `bundles/SVZero_PrusaSlicer3.zip`,
-   unextracted, with **Add ZIP** under *Local sources* in **Preset sources &
-   updates**.
+3. **PrusaSlicer 3 (3.0.0-alpha12 or later, tested on beta1):** add
+   `bundles/SVZero_PrusaSlicer3.zip`, unextracted, with **Add ZIP** under
+   *Local sources* in **Preset sources & updates**.
 4. **OrcaSlicer:** with Orca closed, copy `bundles/orca-vendor/SVZero.json` and
    `bundles/orca-vendor/SVZero/` together into its configuration directory's
    `system/` directory. **Help → Show Configuration Folder** in Orca opens that

@@ -26,7 +26,6 @@ values:
   support_tree_branch_diameter: 2.0
   perimeters: 3
   external_perimeter_speed: 45.0
-  max_print_speed: 120.0
   travel_speed: 300.0
   travel_acceleration: 2000.0
   ironing: true
@@ -84,7 +83,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 75.5
   infill_speed: 75.5
   solid_infill_speed: 75.5
@@ -192,7 +190,6 @@ values:
   first_layer_speed: 20.6
   first_layer_solid_infill_speed: 43.0
   first_layer_speed_over_raft: 20.6
-  max_print_speed: 53.0
   travel_speed: 658.0
   notes: 'Square corner velocity for this tier: 5 mm/s (SVZERO_SCV=5mm). X/Y stepper current: 2.4 A (SVZERO_XY_CURRENT=2.4A).
     Z stepper current: 1 A (SVZERO_Z_CURRENT=1A). The start G-code sends these to Klipper at print start;
@@ -248,7 +245,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 200.0
   infill_speed: 200.0
   solid_infill_speed: 200.0
@@ -297,7 +293,6 @@ values:
   first_layer_speed: 20.6
   first_layer_solid_infill_speed: 43.0
   first_layer_speed_over_raft: 20.6
-  max_print_speed: 53.0
   travel_speed: 658.0
   notes: 'Square corner velocity for this tier: 5 mm/s (SVZERO_SCV=5mm). X/Y stepper current: 2.4 A (SVZERO_XY_CURRENT=2.4A).
     Z stepper current: 1 A (SVZERO_Z_CURRENT=1A). The start G-code sends these to Klipper at print start;
@@ -353,7 +348,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 200.0
   infill_speed: 200.0
   solid_infill_speed: 200.0
@@ -390,7 +384,6 @@ values:
   support_tree_tip_diameter: 0.8
   support_tree_branch_diameter: 2.0
   perimeters: 3
-  max_print_speed: 120.0
   travel_speed: 300.0
   travel_acceleration: 2000.0
   ironing: true
@@ -448,7 +441,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 50.4
   infill_speed: 50.4
   solid_infill_speed: 50.4
@@ -557,7 +549,6 @@ values:
   first_layer_speed: 20.6
   first_layer_solid_infill_speed: 43.0
   first_layer_speed_over_raft: 20.6
-  max_print_speed: 53.0
   travel_speed: 658.0
   notes: 'Square corner velocity for this tier: 5 mm/s (SVZERO_SCV=5mm). X/Y stepper current: 2.4 A (SVZERO_XY_CURRENT=2.4A).
     Z stepper current: 1 A (SVZERO_Z_CURRENT=1A). The start G-code sends these to Klipper at print start;
@@ -613,7 +604,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 200.0
   infill_speed: 200.0
   solid_infill_speed: 200.0
@@ -649,7 +639,6 @@ values:
   support_tree_tip_diameter: 0.8
   support_tree_branch_diameter: 2.0
   perimeters: 3
-  max_print_speed: 120.0
   travel_speed: 300.0
   travel_acceleration: 2000.0
   ironing: true
@@ -707,7 +696,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 37.8
   infill_speed: 37.8
   solid_infill_speed: 37.8
@@ -776,7 +764,6 @@ values:
   first_layer_speed: 20.6
   first_layer_solid_infill_speed: 43.0
   first_layer_speed_over_raft: 20.6
-  max_print_speed: 53.0
   travel_speed: 658.0
   notes: 'Square corner velocity for this tier: 5 mm/s (SVZERO_SCV=5mm). X/Y stepper current: 2.4 A (SVZERO_XY_CURRENT=2.4A).
     Z stepper current: 1 A (SVZERO_Z_CURRENT=1A). The start G-code sends these to Klipper at print start;
@@ -842,7 +829,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 158.6
   infill_speed: 158.6
   solid_infill_speed: 158.6
@@ -891,7 +877,6 @@ values:
   first_layer_speed: 28.9
   first_layer_solid_infill_speed: 60.2
   first_layer_speed_over_raft: 28.9
-  max_print_speed: 60.0
   travel_speed: 756.0
   notes: 'Square corner velocity for this tier: 6 mm/s (SVZERO_SCV=6mm). X/Y stepper current: 2.4 A (SVZERO_XY_CURRENT=2.4A).
     Z stepper current: 1 A (SVZERO_Z_CURRENT=1A). The start G-code sends these to Klipper at print start;
@@ -947,7 +932,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 200.0
   infill_speed: 200.0
   solid_infill_speed: 200.0
@@ -986,7 +970,6 @@ values:
   first_layer_speed: 10.5
   first_layer_solid_infill_speed: 21.9
   first_layer_speed_over_raft: 10.5
-  max_print_speed: 120.0
   travel_speed: 300.0
   travel_acceleration: 2000.0
   perimeters: 3
@@ -1052,7 +1035,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 30.2
   infill_speed: 30.2
   solid_infill_speed: 30.2
@@ -1091,7 +1073,6 @@ values:
   first_layer_speed: 20.6
   first_layer_solid_infill_speed: 43.0
   first_layer_speed_over_raft: 20.6
-  max_print_speed: 53.0
   travel_speed: 658.0
   notes: 'Square corner velocity for this tier: 5 mm/s (SVZERO_SCV=5mm). X/Y stepper current: 2.4 A (SVZERO_XY_CURRENT=2.4A).
     Z stepper current: 1 A (SVZERO_Z_CURRENT=1A). The start G-code sends these to Klipper at print start;
@@ -1157,7 +1138,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 101.5
   infill_speed: 101.5
   solid_infill_speed: 101.5
@@ -1206,7 +1186,6 @@ values:
   first_layer_speed: 28.9
   first_layer_solid_infill_speed: 60.2
   first_layer_speed_over_raft: 28.9
-  max_print_speed: 60.0
   travel_speed: 756.0
   notes: 'Square corner velocity for this tier: 6 mm/s (SVZERO_SCV=6mm). X/Y stepper current: 2.4 A (SVZERO_XY_CURRENT=2.4A).
     Z stepper current: 1 A (SVZERO_Z_CURRENT=1A). The start G-code sends these to Klipper at print start;
@@ -1262,7 +1241,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 200.0
   infill_speed: 200.0
   solid_infill_speed: 200.0
@@ -1301,7 +1279,6 @@ values:
   first_layer_speed: 10.5
   first_layer_solid_infill_speed: 21.9
   first_layer_speed_over_raft: 10.5
-  max_print_speed: 120.0
   travel_speed: 300.0
   travel_acceleration: 2000.0
   perimeters: 3
@@ -1367,7 +1344,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 25.2
   infill_speed: 25.2
   solid_infill_speed: 25.2
@@ -1406,7 +1382,6 @@ values:
   first_layer_speed: 28.9
   first_layer_solid_infill_speed: 60.2
   first_layer_speed_over_raft: 28.9
-  max_print_speed: 60.0
   travel_speed: 756.0
   notes: 'Square corner velocity for this tier: 6 mm/s (SVZERO_SCV=6mm). X/Y stepper current: 2.4 A (SVZERO_XY_CURRENT=2.4A).
     Z stepper current: 1 A (SVZERO_Z_CURRENT=1A). The start G-code sends these to Klipper at print start;
@@ -1472,7 +1447,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 148.1
   infill_speed: 148.1
   solid_infill_speed: 148.1
@@ -1576,7 +1550,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 200.0
   infill_speed: 200.0
   solid_infill_speed: 200.0
@@ -1625,7 +1598,6 @@ values:
   first_layer_speed: 28.9
   first_layer_solid_infill_speed: 60.2
   first_layer_speed_over_raft: 28.9
-  max_print_speed: 60.0
   travel_speed: 756.0
   notes: 'Square corner velocity for this tier: 6 mm/s (SVZERO_SCV=6mm). X/Y stepper current: 2.4 A (SVZERO_XY_CURRENT=2.4A).
     Z stepper current: 1 A (SVZERO_Z_CURRENT=1A). The start G-code sends these to Klipper at print start;
@@ -1681,7 +1653,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 185.1
   infill_speed: 185.1
   solid_infill_speed: 185.1
@@ -1720,7 +1691,6 @@ values:
   first_layer_speed: 28.9
   first_layer_solid_infill_speed: 60.2
   first_layer_speed_over_raft: 28.9
-  max_print_speed: 60.0
   travel_speed: 756.0
   notes: 'Square corner velocity for this tier: 6 mm/s (SVZERO_SCV=6mm). X/Y stepper current: 2.4 A (SVZERO_XY_CURRENT=2.4A).
     Z stepper current: 1 A (SVZERO_Z_CURRENT=1A). The start G-code sends these to Klipper at print start;
@@ -1786,7 +1756,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 101.5
   infill_speed: 101.5
   solid_infill_speed: 101.5
@@ -1890,7 +1859,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 200.0
   infill_speed: 200.0
   solid_infill_speed: 200.0
@@ -1929,7 +1897,6 @@ values:
   first_layer_speed: 20.6
   first_layer_solid_infill_speed: 43.0
   first_layer_speed_over_raft: 20.6
-  max_print_speed: 53.0
   travel_speed: 658.0
   notes: 'Square corner velocity for this tier: 5 mm/s (SVZERO_SCV=5mm). X/Y stepper current: 2.4 A (SVZERO_XY_CURRENT=2.4A).
     Z stepper current: 1 A (SVZERO_Z_CURRENT=1A). The start G-code sends these to Klipper at print start;
@@ -1995,7 +1962,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 52.9
   infill_speed: 52.9
   solid_infill_speed: 52.9
@@ -2099,7 +2065,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 158.6
   infill_speed: 158.6
   solid_infill_speed: 158.6
@@ -2139,7 +2104,6 @@ values:
   first_layer_speed: 28.9
   first_layer_solid_infill_speed: 60.2
   first_layer_speed_over_raft: 28.9
-  max_print_speed: 60.0
   travel_speed: 756.0
   fill_density: 25%
   top_solid_layers: 5
@@ -2204,7 +2168,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 111.0
   infill_speed: 111.0
   solid_infill_speed: 111.0
@@ -2308,7 +2271,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 192.3
   infill_speed: 192.3
   solid_infill_speed: 192.3
@@ -2347,7 +2309,6 @@ values:
   first_layer_speed: 41.2
   first_layer_solid_infill_speed: 86.0
   first_layer_speed_over_raft: 41.2
-  max_print_speed: 80.0
   travel_speed: 1000.0
   notes: 'Square corner velocity for this tier: 9 mm/s (SVZERO_SCV=9mm). X/Y stepper current: 3.5 A (SVZERO_XY_CURRENT=3.5A).
     Z stepper current: 1.2 A (SVZERO_Z_CURRENT=1.2A). The start G-code sends these to Klipper at print
@@ -2413,7 +2374,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 216.2
   infill_speed: 216.2
   solid_infill_speed: 216.2
@@ -2452,7 +2412,6 @@ values:
   first_layer_speed: 20.6
   first_layer_solid_infill_speed: 31.8
   first_layer_speed_over_raft: 20.6
-  max_print_speed: 53.0
   travel_speed: 658.0
   notes: 'Square corner velocity for this tier: 5 mm/s (SVZERO_SCV=5mm). X/Y stepper current: 2.4 A (SVZERO_XY_CURRENT=2.4A).
     Z stepper current: 1 A (SVZERO_Z_CURRENT=1A). The start G-code sends these to Klipper at print start;
@@ -2518,7 +2477,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 31.8
   infill_speed: 31.8
   solid_infill_speed: 31.8
@@ -2557,7 +2515,6 @@ values:
   first_layer_speed: 28.9
   first_layer_solid_infill_speed: 59.2
   first_layer_speed_over_raft: 28.9
-  max_print_speed: 60.0
   travel_speed: 756.0
   notes: 'Square corner velocity for this tier: 6 mm/s (SVZERO_SCV=6mm). X/Y stepper current: 2.4 A (SVZERO_XY_CURRENT=2.4A).
     Z stepper current: 1 A (SVZERO_Z_CURRENT=1A). The start G-code sends these to Klipper at print start;
@@ -2623,7 +2580,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 59.2
   infill_speed: 59.2
   solid_infill_speed: 59.2
@@ -2727,7 +2683,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 101.5
   infill_speed: 101.5
   solid_infill_speed: 101.5
@@ -2767,7 +2722,6 @@ values:
   first_layer_speed: 28.9
   first_layer_solid_infill_speed: 60.2
   first_layer_speed_over_raft: 28.9
-  max_print_speed: 60.0
   travel_speed: 756.0
   fill_density: 25%
   top_solid_layers: 5
@@ -2832,7 +2786,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 71.1
   infill_speed: 71.1
   solid_infill_speed: 71.1
@@ -2871,7 +2824,6 @@ values:
   first_layer_speed: 41.2
   first_layer_solid_infill_speed: 86.0
   first_layer_speed_over_raft: 41.2
-  max_print_speed: 80.0
   travel_speed: 1000.0
   notes: 'Square corner velocity for this tier: 9 mm/s (SVZERO_SCV=9mm). X/Y stepper current: 3.5 A (SVZERO_XY_CURRENT=3.5A).
     Z stepper current: 1.2 A (SVZERO_Z_CURRENT=1.2A). The start G-code sends these to Klipper at print
@@ -2937,7 +2889,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 133.8
   infill_speed: 133.8
   solid_infill_speed: 133.8
@@ -2976,7 +2927,6 @@ values:
   first_layer_speed: 7.4
   first_layer_solid_infill_speed: 12.9
   first_layer_speed_over_raft: 7.4
-  max_print_speed: 53.0
   travel_speed: 658.0
   notes: 'Square corner velocity for this tier: 5 mm/s (SVZERO_SCV=5mm). X/Y stepper current: 2.4 A (SVZERO_XY_CURRENT=2.4A).
     Z stepper current: 1 A (SVZERO_Z_CURRENT=1A). The start G-code sends these to Klipper at print start;
@@ -3042,7 +2992,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 12.9
   infill_speed: 12.9
   solid_infill_speed: 12.9
@@ -3081,7 +3030,6 @@ values:
   first_layer_speed: 10.0
   first_layer_solid_infill_speed: 17.6
   first_layer_speed_over_raft: 10.0
-  max_print_speed: 53.0
   travel_speed: 658.0
   notes: 'Square corner velocity for this tier: 5 mm/s (SVZERO_SCV=5mm). X/Y stepper current: 2.4 A (SVZERO_XY_CURRENT=2.4A).
     Z stepper current: 1 A (SVZERO_Z_CURRENT=1A). The start G-code sends these to Klipper at print start;
@@ -3147,7 +3095,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 17.6
   infill_speed: 17.6
   solid_infill_speed: 17.6
@@ -3186,7 +3133,6 @@ values:
   first_layer_speed: 22.5
   first_layer_solid_infill_speed: 37.0
   first_layer_speed_over_raft: 22.5
-  max_print_speed: 60.0
   travel_speed: 756.0
   notes: 'Square corner velocity for this tier: 6 mm/s (SVZERO_SCV=6mm). X/Y stepper current: 2.4 A (SVZERO_XY_CURRENT=2.4A).
     Z stepper current: 1 A (SVZERO_Z_CURRENT=1A). The start G-code sends these to Klipper at print start;
@@ -3252,7 +3198,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 37.0
   infill_speed: 37.0
   solid_infill_speed: 37.0
@@ -3356,7 +3301,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 70.5
   infill_speed: 70.5
   solid_infill_speed: 70.5
@@ -3396,7 +3340,6 @@ values:
   first_layer_speed: 28.9
   first_layer_solid_infill_speed: 49.4
   first_layer_speed_over_raft: 28.9
-  max_print_speed: 60.0
   travel_speed: 756.0
   fill_density: 25%
   top_solid_layers: 5
@@ -3461,7 +3404,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 49.4
   infill_speed: 49.4
   solid_infill_speed: 49.4
@@ -3500,7 +3442,6 @@ values:
   first_layer_speed: 40.1
   first_layer_solid_infill_speed: 83.6
   first_layer_speed_over_raft: 40.1
-  max_print_speed: 80.0
   travel_speed: 1000.0
   notes: 'Square corner velocity for this tier: 9 mm/s (SVZERO_SCV=9mm). X/Y stepper current: 3.5 A (SVZERO_XY_CURRENT=3.5A).
     Z stepper current: 1.2 A (SVZERO_Z_CURRENT=1.2A). The start G-code sends these to Klipper at print
@@ -3566,7 +3507,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 90.9
   infill_speed: 90.9
   solid_infill_speed: 90.9
@@ -3605,7 +3545,6 @@ values:
   first_layer_speed: 13.2
   first_layer_solid_infill_speed: 15.8
   first_layer_speed_over_raft: 13.2
-  max_print_speed: 53.0
   travel_speed: 658.0
   notes: 'Square corner velocity for this tier: 5 mm/s (SVZERO_SCV=5mm). X/Y stepper current: 2.4 A (SVZERO_XY_CURRENT=2.4A).
     Z stepper current: 1 A (SVZERO_Z_CURRENT=1A). The start G-code sends these to Klipper at print start;
@@ -3671,7 +3610,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 15.8
   infill_speed: 15.8
   solid_infill_speed: 15.8
@@ -3710,7 +3648,6 @@ values:
   first_layer_speed: 10.0
   first_layer_solid_infill_speed: 18.5
   first_layer_speed_over_raft: 10.0
-  max_print_speed: 60.0
   travel_speed: 756.0
   notes: 'Square corner velocity for this tier: 6 mm/s (SVZERO_SCV=6mm). X/Y stepper current: 2.4 A (SVZERO_XY_CURRENT=2.4A).
     Z stepper current: 1 A (SVZERO_Z_CURRENT=1A). The start G-code sends these to Klipper at print start;
@@ -3776,7 +3713,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 18.5
   infill_speed: 18.5
   solid_infill_speed: 18.5
@@ -3880,7 +3816,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 39.6
   infill_speed: 39.6
   solid_infill_speed: 39.6
@@ -3920,7 +3855,6 @@ values:
   first_layer_speed: 22.5
   first_layer_solid_infill_speed: 27.7
   first_layer_speed_over_raft: 22.5
-  max_print_speed: 60.0
   travel_speed: 756.0
   fill_density: 25%
   top_solid_layers: 5
@@ -3985,7 +3919,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 27.7
   infill_speed: 27.7
   solid_infill_speed: 27.7
@@ -4016,7 +3949,6 @@ values:
   travel_slope: 0.0
   wipe: true
   layer_height: 0.5
-  max_print_speed: 60.0
   travel_speed: 756.0
   notes: 'Square corner velocity for this tier: 6 mm/s (SVZERO_SCV=6mm). X/Y stepper current: 2.4 A (SVZERO_XY_CURRENT=2.4A).
     Z stepper current: 1 A (SVZERO_Z_CURRENT=1A). The start G-code sends these to Klipper at print start;
@@ -4073,7 +4005,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
 variants:
 - condition: tool.nozzle_diameter == 1
   id: J02IlayhR6f5Dey5lj+zgg
@@ -4226,7 +4157,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 21.1
   infill_speed: 21.1
   solid_infill_speed: 21.1
@@ -4266,7 +4196,6 @@ values:
   first_layer_speed: 10.0
   first_layer_solid_infill_speed: 14.8
   first_layer_speed_over_raft: 10.0
-  max_print_speed: 60.0
   travel_speed: 756.0
   fill_density: 25%
   top_solid_layers: 5
@@ -4331,7 +4260,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 14.8
   infill_speed: 14.8
   solid_infill_speed: 14.8
@@ -4370,7 +4298,6 @@ values:
   first_layer_speed: 22.5
   first_layer_solid_infill_speed: 46.3
   first_layer_speed_over_raft: 22.5
-  max_print_speed: 80.0
   travel_speed: 1000.0
   notes: 'Square corner velocity for this tier: 9 mm/s (SVZERO_SCV=9mm). X/Y stepper current: 3.5 A (SVZERO_XY_CURRENT=3.5A).
     Z stepper current: 1.2 A (SVZERO_Z_CURRENT=1.2A). The start G-code sends these to Klipper at print
@@ -4436,7 +4363,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 46.3
   infill_speed: 46.3
   solid_infill_speed: 46.3
@@ -4540,7 +4466,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 21.1
   infill_speed: 21.1
   solid_infill_speed: 21.1
@@ -4580,7 +4505,6 @@ values:
   first_layer_speed: 12.3
   first_layer_solid_infill_speed: 14.8
   first_layer_speed_over_raft: 12.3
-  max_print_speed: 60.0
   travel_speed: 756.0
   fill_density: 25%
   top_solid_layers: 5
@@ -4645,7 +4569,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 14.8
   infill_speed: 14.8
   solid_infill_speed: 14.8
@@ -4749,7 +4672,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 12.9
   infill_speed: 12.9
   solid_infill_speed: 12.9
@@ -4789,7 +4711,6 @@ values:
   first_layer_speed: 7.4
   first_layer_solid_infill_speed: 9.0
   first_layer_speed_over_raft: 7.4
-  max_print_speed: 60.0
   travel_speed: 756.0
   fill_density: 25%
   top_solid_layers: 5
@@ -4854,7 +4775,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 9.0
   infill_speed: 9.0
   solid_infill_speed: 9.0
@@ -4885,7 +4805,6 @@ values:
   travel_slope: 0.0
   wipe: true
   layer_height: 0.8
-  max_print_speed: 80.0
   travel_speed: 1000.0
   notes: 'Square corner velocity for this tier: 9 mm/s (SVZERO_SCV=9mm). X/Y stepper current: 3.5 A (SVZERO_XY_CURRENT=3.5A).
     Z stepper current: 1.2 A (SVZERO_Z_CURRENT=1.2A). The start G-code sends these to Klipper at print
@@ -4942,7 +4861,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
 variants:
 - condition: tool.nozzle_diameter == 1
   id: cqgOuyeTV4RRU517KRx3Hg
@@ -5030,7 +4948,6 @@ values:
   first_layer_speed: 7.4
   first_layer_solid_infill_speed: 15.1
   first_layer_speed_over_raft: 7.4
-  max_print_speed: 80.0
   travel_speed: 1000.0
   notes: 'Square corner velocity for this tier: 9 mm/s (SVZERO_SCV=9mm). X/Y stepper current: 3.5 A (SVZERO_XY_CURRENT=3.5A).
     Z stepper current: 1.2 A (SVZERO_Z_CURRENT=1.2A). The start G-code sends these to Klipper at print
@@ -5096,7 +5013,6 @@ values:
   perimeter_generator: arachne
   scarf_seam_placement: everywhere
   scarf_seam_only_on_smooth: false
-  max_volumetric_speed: 50.0
   perimeter_speed: 15.1
   infill_speed: 15.1
   solid_infill_speed: 15.1
